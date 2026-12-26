@@ -1,0 +1,123 @@
+/*
+ * WaveGuard ESP32 Telemetry Firmware
+ * Sensors: HC-SR04 (Ultrasonic), MPU6050 (IMU), INA219 (Voltage/Current/Power)
+ * Libraries needed in Arduino IDE:
+ *   - Adafruit INA219
+ *   - Adafruit MPU6050
+ *   - Adafruit Unified Sensor
+ */
+
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <Wire.h>
+#include <Adafruit_INA219.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+
+// 1. Wi-Fi Credentials
+const char* WIFI_SSID = "YOUR_WIFI_SSID";
+const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
+
+// 2. Supabase Edge Function Endpoint & Device Key
+const char* INGEST_URL = "https://abwlcdqvbyreqxascmaj.supabase.co/functions/v1/ingest-telemetry";
+const char* DEVICE_API_KEY = "YOUR_CHOSEN_DEVICE_API_KEY";
+const char* DEVICE_ID = "WAVEGUARD_001";
+
+// 3. Ultrasonic Pins (HC-SR04) & Tank Baseline Distance
+const int TRIG_PIN = 5;
+const int ECHO_PIN = 18;
+const float CALM_WATER_DIST_CM = 20.0; // Distance from sensor to calm water surface
+
+Adafruit_INA219 ina219;
+Adafruit_MPU6050 mpu;
+
+unsigned long lastSendMs = 0;
+float energyWh = 0.0;
+
+float readUltrasonicCm() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH, 25000);
+  if (duration == 0) return CALM_WATER_DIST_CM;
+  return (duration * 0.0343f) / 2.0f;
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  Wire.begin();
+
+  if (!ina219.begin()) {
+    Serial.println("INA219 not found!");
+  }
+  if (!mpu.begin()) {
+    Serial.println("MPU6050 not found!");
+  } else {
+    mpu.setAccelerometerRange(MPU6050_RANGE_4_G);
+    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+  }
+
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  Serial.print("Connecting to Wi-Fi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWi-Fi connected!");
+}
+
+void loop() {
+  unsigned long now = millis();
+  if (now - lastSendMs < 1000) return; // 1 Hz sampling
+  lastSendMs = now;
+
+  // Read Ultrasonic -> Wave Height (cm)
+  float distCm = readUltrasonicCm();
+  float waveHeightCm = fabs(CALM_WATER_DIST_CM - distCm);
+  float wavePeriodS = 1.80; // Replace with zero-crossing period calculation if desired
+
+  // Read MPU6050 -> Accel Z & Tilt (deg)
+  sensors_event_t a, g, temp;
+  mpu.getEvent(&a, &g, &temp);
+  float accelZ = a.acceleration.z - 9.81f; // Dynamic vertical acceleration (m/s^2)
+  float tiltDeg = atan2(a.acceleration.x, a.acceleration.z) * 180.0f / PI;
+
+  // Read INA219 -> Voltage (V), Current (A), Power (W)
+  float voltageV = ina219.getBusVoltage_V();
+  float currentA = ina219.getCurrent_mA() / 1000.0f;
+  if (currentA < 0) currentA = 0;
+  float powerW = voltageV * currentA;
+  energyWh += powerW / 3600.0f;
+
+  if (WiFi.status() == WL_CONNECTED) {
+    WiFiClientSecure client;
+    client.setInsecure(); // Use root CA cert in production
+
+    HTTPClient http;
+    http.begin(client, INGEST_URL);
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("x-device-key", DEVICE_API_KEY);
+
+    String json = "{";
+    json += "\"device_id\":\"" + String(DEVICE_ID) + "\",";
+    json += "\"wave_height_cm\":" + String(waveHeightCm, 2) + ",";
+    json += "\"wave_period_s\":" + String(wavePeriodS, 2) + ",";
+    json += "\"accel_z\":" + String(accelZ, 2) + ",";
+    json += "\"tilt_deg\":" + String(tiltDeg, 1) + ",";
+    json += "\"voltage_v\":" + String(voltageV, 2) + ",";
+    json += "\"current_a\":" + String(currentA, 2) + ",";
+    json += "\"power_w\":" + String(powerW, 2) + ",";
+    json += "\"energy_wh\":" + String(energyWh, 4);
+    json += "}";
+
+    int code = http.POST(json);
+    Serial.printf("POST %d -> %s\n", code, http.getString().c_str());
+    http.end();
+  }
+}
