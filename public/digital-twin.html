@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAVEGUARD // 3D Digital Twin &amp; Ocean Simulation</title>
+
+  <!-- Fonts: Space Grotesk, Inter, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Space Grotesk', 'Inter', 'sans-serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            obsidian: {
+              950: '#05080D',
+              900: '#080D14',
+              850: '#0B111A',
+              800: '#101926',
+              700: '#172436',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Chart.js 4.4.3 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background-color: #05080D;
+      color: #F8FAFC;
+      overflow-x: hidden;
+    }
+
+    .hud-panel {
+      background: rgba(11, 17, 26, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.17);
+      box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      position: relative;
+    }
+
+    .hud-brackets::before,
+    .hud-brackets::after {
+      content: '';
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      pointer-events: none;
+      border-color: rgba(0, 229, 255, 0.45);
+      border-style: solid;
+    }
+    .hud-brackets::before { top: -1px; left: -1px; border-width: 1.5px 0 0 1.5px; }
+    .hud-brackets::after { bottom: -1px; right: -1px; border-width: 0 1.5px 1.5px 0; }
+
+    .blueprint-grid {
+      background-image:
+        linear-gradient(rgba(0, 229, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.03) 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    input[type="range"].hud-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+    }
+    input[type="range"].hud-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      background: #00E5FF;
+      border: 2px solid #05080D;
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.8);
+      cursor: pointer;
+    }
+
+    /* Vertical Zoom Slider: UP = Zoom In (min radius), DOWN = Zoom Out (max radius) */
+    input[type="range"].hud-slider-vertical {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 108px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      transform: rotate(90deg);
+      transform-origin: center;
+      cursor: pointer;
+    }
+    input[type="range"].hud-slider-vertical::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      background: #00E5FF;
+      border: 2px solid #05080D;
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.85);
+      cursor: pointer;
+    }
+
+    .callout-pin {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.15s ease;
+      z-index: 20;
+    }
+    .callout-pin:hover {
+      border-color: rgba(0, 229, 255, 0.75);
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.28);
+    }
+    .callout-pin.active-pin {
+      border-color: #00E5FF;
+      box-shadow: 0 0 22px rgba(0, 229, 255, 0.45);
+      background: rgba(8, 22, 38, 0.95);
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #05080D; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #00E5FF; }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- =====================================================================
+       1. TOP COMMAND BAR
+  ====================================================================== -->
+  <header class="h-auto lg:h-[58px] shrink-0 bg-obsidian-950/95 border-b border-sky-400/20 px-3 sm:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 z-40">
+    <!-- Left: Brand & Status -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <a href="/" title="Back to WaveGuard React Dashboard" class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/45 flex items-center justify-center shrink-0 hover:bg-cyan-500/25 transition shadow-[0_0_12px_rgba(0,229,255,0.2)]">
+        <svg class="w-4.5 h-4.5 text-[#00E5FF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" class="opacity-40" />
+          <path d="M3 13c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+          <circle cx="12" cy="7" r="1.5" class="fill-[#00E5FF]" />
+        </svg>
+      </a>
+      <div class="leading-tight">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="font-display font-bold text-sm tracking-wider text-white">WAVEGUARD</span>
+          <span class="text-cyan-400/50 font-mono text-[10px]">//</span>
+          <span class="hidden sm:inline text-[10px] font-mono tracking-wider text-slate-400 uppercase">3D Digital Twin</span>
+          <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-[9px] font-mono font-semibold text-sky-300 tracking-wider">MOCK SIMULATION</span>
+        </div>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span id="top-status-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono font-semibold tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <span id="top-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="top-status-text">OPTIMAL • PROTECTION ARMED</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: Workspace View Switcher (ENGINEERING | SHOWROOM | EMERGENCY | ANALYTICS) -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="inline-flex items-center p-0.5 rounded-lg bg-obsidian-900 border border-cyan-400/30" role="tablist" aria-label="Workspace view">
+        <button data-view="ENGINEERING" class="app-view-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-bold bg-[#00E5FF] text-obsidian-950 shadow-[0_0_12px_rgba(0,229,255,0.45)] transition">ENGINEERING</button>
+        <button data-view="SHOWROOM" class="app-view-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white hover:bg-slate-800/70 transition">OCEAN SHOWROOM</button>
+        <button data-view="EMERGENCY" class="app-view-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white hover:bg-slate-800/70 transition">EMERGENCY SIM</button>
+        <button data-view="ANALYTICS" class="app-view-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white hover:bg-slate-800/70 transition">ANALYTICS</button>
+      </div>
+    </div>
+
+    <!-- Right: Clock, Stream Toggle, Wave Surge & Emergency Stop -->
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <div class="hidden xl:flex flex-col items-end font-mono leading-tight mr-1">
+        <span id="mission-clock" class="text-[11px] font-semibold text-slate-200 tabular-nums">12:00:00 PM</span>
+        <span class="text-[9px] text-slate-500 tabular-nums">UPTIME <span id="top-uptime" class="text-cyan-400">2m 16s</span></span>
+      </div>
+
+      <button id="btn-toggle-sound" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-obsidian-800 hover:bg-obsidian-700 text-slate-300 border border-slate-700 transition active:scale-95" title="Toggle Web Audio alarm tones">
+        <span id="sound-label">SFX: OFF</span>
+      </button>
+
+      <button id="btn-toggle-stream" class="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-obsidian-800 hover:bg-obsidian-700 text-emerald-300 border border-emerald-500/30 transition active:scale-95">
+        <span id="stream-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="stream-label">LIVE</span>
+      </button>
+
+      <button id="btn-wave-surge" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-gradient-to-r from-amber-500/25 to-red-500/25 hover:from-amber-500/35 hover:to-red-500/35 text-amber-200 border border-amber-400/50 transition active:scale-95">
+        <svg class="w-3 h-3 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+        <span class="hidden sm:inline">WAVE SURGE</span>
+      </button>
+
+      <button class="js-estop inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-bold bg-red-600/80 hover:bg-red-500 text-white border border-red-400/60 shadow-[0_0_12px_rgba(239,68,68,0.3)] transition active:scale-95">
+        E-STOP
+      </button>
+    </div>
+  </header>
+
+  <!-- Simulated Emergency Cutoff Banner (shown when protection trips or E-STOP active) -->
+  <div id="emergency-cutoff-banner" class="hidden shrink-0 bg-red-950/90 border-b border-red-500/50 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono z-30">
+    <div class="flex items-center gap-2 text-red-200">
+      <span class="w-2 h-2 rounded-full bg-red-400 animate-ping"></span>
+      <span class="font-bold">SIMULATED PROTECTION ACTIVE:</span>
+      <span id="emergency-cutoff-reason">Power cutoff relay opened.</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button class="js-restore-normal px-2.5 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-[10px] font-bold">RESTORE NORMAL</button>
+      <button class="js-reset-sim px-2.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] border border-slate-600">RESET SIM</button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       2. MAIN WORKSPACE
+  ====================================================================== -->
+  <div class="flex-1 flex flex-col lg:flex-row lg:overflow-hidden relative">
+
+    <!-- LEFT DIAGNOSTIC RAIL (KPIs, Subsystem Health, Wave Tank Physics, Component List) -->
+    <aside id="left-rail" class="w-full lg:w-[295px] xl:w-[315px] shrink-0 border-b lg:border-b-0 lg:border-r border-sky-400/15 bg-obsidian-950/90 p-2.5 flex flex-col gap-2.5 lg:overflow-y-auto z-20">
+      <div class="flex items-center justify-between px-1">
+        <span class="text-[10px] font-mono uppercase tracking-widest text-cyan-400/90 font-semibold">Primary Telemetry</span>
+        <span class="text-[9px] font-mono text-slate-500">SIMULATED • SHARED STATE</span>
+      </div>
+
+      <!-- 6 Primary KPI Cards -->
+      <div class="grid grid-cols-2 gap-1.5">
+        <div class="hud-panel hud-brackets rounded-xl p-2">
+          <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase"><span>Wave Height</span><span class="w-1.5 h-1.5 rounded-full bg-[#00E5FF]"></span></div>
+          <div class="mt-0.5 flex items-baseline gap-1"><span id="kpi-wave-height" class="text-lg font-mono font-bold text-white tabular-nums">3.50</span><span class="text-[10px] font-mono text-[#00E5FF]">cm</span></div>
+          <div id="kpi-wave-height-delta" class="text-[9px] font-mono text-cyan-300 tabular-nums">+0.00 cm</div>
+        </div>
+        <div class="hud-panel hud-brackets rounded-xl p-2">
+          <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase"><span>Wave Period</span><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span></div>
+          <div class="mt-0.5 flex items-baseline gap-1"><span id="kpi-wave-period" class="text-lg font-mono font-bold text-white tabular-nums">1.82</span><span class="text-[10px] font-mono text-sky-400">s</span></div>
+          <div id="kpi-wave-period-delta" class="text-[9px] font-mono text-sky-300 tabular-nums">+0.00 s</div>
+        </div>
+        <div class="hud-panel hud-brackets rounded-xl p-2">
+          <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase"><span>DC Voltage</span><span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span></div>
+          <div class="mt-0.5 flex items-baseline gap-1"><span id="kpi-voltage" class="text-lg font-mono font-bold text-white tabular-nums">3.20</span><span class="text-[10px] font-mono text-indigo-400">V</span></div>
+          <div id="kpi-voltage-delta" class="text-[9px] font-mono text-indigo-300 tabular-nums">+0.00 V</div>
+        </div>
+        <div class="hud-panel hud-brackets rounded-xl p-2">
+          <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase"><span>Current</span><span class="w-1.5 h-1.5 rounded-full bg-teal-400"></span></div>
+          <div class="mt-0.5 flex items-baseline gap-1"><span id="kpi-current" class="text-lg font-mono font-bold text-white tabular-nums">0.15</span><span class="text-[10px] font-mono text-teal-400">A</span></div>
+          <div id="kpi-current-delta" class="text-[9px] font-mono text-teal-300 tabular-nums">+0.00 A</div>
+        </div>
+        <div class="hud-panel hud-brackets rounded-xl p-2">
+          <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase"><span>Power</span><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span></div>
+          <div class="mt-0.5 flex items-baseline gap-1"><span id="kpi-power" class="text-lg font-mono font-bold text-white tabular-nums">0.48</span><span class="text-[10px] font-mono text-emerald-400">W</span></div>
+          <div id="kpi-power-delta" class="text-[9px] font-mono text-emerald-300 tabular-nums">+0.00 W</div>
+        </div>
+        <div id="kpi-status-card" class="hud-panel hud-brackets rounded-xl p-2 border-emerald-500/30">
+          <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase"><span>Status</span><span id="kpi-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span></div>
+          <div id="kpi-status-main" class="mt-0.5 text-base font-display font-bold text-emerald-400 leading-tight">Optimal</div>
+          <button id="btn-toggle-protection" class="text-[9px] font-mono text-emerald-300/90 hover:text-white underline decoration-emerald-500/40 underline-offset-2 text-left">Protection Armed</button>
+        </div>
+      </div>
+
+      <!-- Compact AC -> Rectifier -> INA219 -> Test Load Strip -->
+      <div class="hud-panel rounded-xl p-2.5">
+        <div class="text-[9px] font-mono uppercase tracking-widest text-cyan-400 font-semibold mb-1.5">Induction Power Path (No Motor)</div>
+        <div class="grid grid-cols-4 gap-1 text-center font-mono text-[9px]">
+          <div class="p-1 rounded bg-obsidian-950 border border-sky-500/30"><div class="text-sky-400">AC COIL</div><div id="chain-ac" class="text-white font-bold tabular-nums">3.8 V</div></div>
+          <div class="p-1 rounded bg-obsidian-950 border border-red-500/30"><div class="text-red-300">RECT</div><div id="chain-dc" class="text-white font-bold tabular-nums">3.2 V</div></div>
+          <div class="p-1 rounded bg-obsidian-950 border border-emerald-500/30"><div class="text-emerald-300">INA219</div><div id="chain-curr" class="text-white font-bold tabular-nums">0.15 A</div></div>
+          <div class="p-1 rounded bg-obsidian-950 border border-purple-500/30"><div class="text-purple-300">LOAD</div><div id="chain-load" class="text-emerald-400 font-bold tabular-nums">0.48 W</div></div>
+        </div>
+      </div>
+
+      <!-- Subsystem & Cable Health -->
+      <div class="hud-panel rounded-xl p-2.5 space-y-1.5 text-[10px] font-mono">
+        <div class="flex items-center justify-between mb-1">
+          <span class="uppercase tracking-widest text-cyan-400 font-semibold">Subsystem Health</span>
+          <span class="text-emerald-400">LIVE SIM</span>
+        </div>
+        <div><div class="flex justify-between"><span>ESP32 / Connection</span><span id="health-conn-val" class="text-emerald-400 tabular-nums">99.4%</span></div><div class="h-1 rounded-full bg-obsidian-950 overflow-hidden mt-0.5"><div id="health-conn-bar" class="h-full bg-emerald-400" style="width:99.4%"></div></div></div>
+        <div><div class="flex justify-between"><span>HC-SR04 Ultrasonic</span><span id="health-sonar-val" class="text-cyan-300 tabular-nums">98.4%</span></div><div class="h-1 rounded-full bg-obsidian-950 overflow-hidden mt-0.5"><div id="health-sonar-bar" class="h-full bg-[#00E5FF]" style="width:98.4%"></div></div></div>
+        <div><div class="flex justify-between"><span>MPU6050 IMU</span><span id="health-imu-val" class="text-teal-300 tabular-nums">99.1%</span></div><div class="h-1 rounded-full bg-obsidian-950 overflow-hidden mt-0.5"><div id="health-imu-bar" class="h-full bg-teal-400" style="width:99.1%"></div></div></div>
+        <div><div class="flex justify-between"><span>Induction Coil</span><span id="health-coil-val" class="text-amber-300 tabular-nums">97.8%</span></div><div class="h-1 rounded-full bg-obsidian-950 overflow-hidden mt-0.5"><div id="health-coil-bar" class="h-full bg-amber-400" style="width:97.8%"></div></div></div>
+        <div><div class="flex justify-between"><span>INA219 Shunt</span><span id="health-ina-val" class="text-indigo-300 tabular-nums">98.8%</span></div><div class="h-1 rounded-full bg-obsidian-950 overflow-hidden mt-0.5"><div id="health-ina-bar" class="h-full bg-indigo-400" style="width:98.8%"></div></div></div>
+        <div><div class="flex justify-between"><span>Umbilical Cable</span><span id="health-cable-val" class="text-emerald-400 tabular-nums">97.6%</span></div><div class="h-1 rounded-full bg-obsidian-950 overflow-hidden mt-0.5"><div id="health-cable-bar" class="h-full bg-emerald-400" style="width:97.6%"></div></div></div>
+      </div>
+
+      <!-- Wave Tank Physics Sliders -->
+      <div class="hud-panel rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-mono uppercase tracking-widest text-cyan-400 font-semibold">Wave Tank Physics</span>
+          <button id="btn-reset-physics" class="text-[9px] font-mono text-slate-400 hover:text-cyan-300">RESET</button>
+        </div>
+        <div>
+          <div class="flex justify-between text-[10px] font-mono mb-0.5"><span class="text-slate-300">Paddle Frequency</span><span class="text-[#00E5FF] tabular-nums"><span id="val-freq">0.55</span> Hz</span></div>
+          <input id="slider-freq" type="range" min="0.30" max="0.95" step="0.01" value="0.55" class="w-full hud-slider" />
+        </div>
+        <div>
+          <div class="flex justify-between text-[10px] font-mono mb-0.5"><span class="text-slate-300">Wave Amplitude</span><span class="text-[#00E5FF] tabular-nums"><span id="val-amp">3.50</span> cm</span></div>
+          <input id="slider-amp" type="range" min="1.00" max="9.00" step="0.05" value="3.50" class="w-full hud-slider" />
+        </div>
+        <div class="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[9px] font-mono">
+          <span class="text-slate-400">Resonance Coupling</span>
+          <span id="resonance-readout" class="text-emerald-400 font-semibold">99.2% OPTIMAL</span>
+        </div>
+      </div>
+
+      <!-- Quick Component Inspector Chips (10 inspectable parts!) -->
+      <div class="hud-panel rounded-xl p-2.5">
+        <div class="text-[9px] font-mono uppercase tracking-widest text-cyan-400 font-semibold mb-1.5">Inspect Component</div>
+        <div class="flex flex-wrap gap-1">
+          <button data-comp="BUOY" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">White Buoy</button>
+          <button data-comp="SONAR" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">HC-SR04</button>
+          <button data-comp="IMU" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">MPU6050</button>
+          <button data-comp="ESP32" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">ESP32</button>
+          <button data-comp="COIL" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">Induction Coil</button>
+          <button data-comp="MAGNET" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">Magnets</button>
+          <button data-comp="RECTIFIER" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">Rectifier</button>
+          <button data-comp="INA219" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">INA219</button>
+          <button data-comp="CABLE" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">Cable</button>
+          <button data-comp="ANCHOR" class="comp-chip-btn px-1.5 py-0.5 rounded bg-obsidian-950 border border-slate-700 hover:border-cyan-400 text-[9px] font-mono text-slate-200">Anchor</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ===================================================================
+         CENTERPIECE: 3D DIGITAL TWIN & IMMERSIVE OCEAN VIEWPORT
+    ==================================================================== -->
+    <main id="viewport-container" class="flex-1 relative min-h-[500px] lg:min-h-0 bg-obsidian-950 blueprint-grid overflow-hidden select-none">
+      <canvas id="three-canvas" class="block w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+
+      <!-- WebGL Fallback Notice -->
+      <div id="webgl-fallback" class="hidden absolute inset-0 z-50 bg-obsidian-950/95 flex items-center justify-center p-6 text-center">
+        <div class="hud-panel rounded-2xl p-6 max-w-md">
+          <h2 class="font-display font-bold text-lg text-white">3D Viewport Unavailable</h2>
+          <p id="webgl-fallback-reason" class="text-xs text-slate-400 mt-2">WebGL could not be initialized.</p>
+        </div>
+      </div>
+
+      <!-- Top-Left Viewport Overlay + Render Mode Toolbar -->
+      <div class="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-start justify-between gap-2 pointer-events-none z-20">
+        <div class="flex flex-col gap-1 pointer-events-auto">
+          <div class="px-2.5 py-1 rounded-md bg-obsidian-900/82 border border-sky-400/25 text-[10px] font-mono text-cyan-300 backdrop-blur-md">
+            <span id="hud-view-label" class="font-bold text-white">ENGINEERING</span> • <span id="hud-mode-label" class="text-cyan-300 font-semibold">SOLID</span>
+          </div>
+          <!-- 6 Render Modes -->
+          <div class="inline-flex flex-wrap items-center p-0.5 rounded-lg bg-obsidian-900/88 border border-sky-400/20 backdrop-blur-md">
+            <button data-mode="SOLID" class="mode-btn px-2 py-1 rounded-md text-[10px] font-mono font-semibold bg-cyan-500/20 text-[#00E5FF] border border-cyan-400/40 transition">SOLID</button>
+            <button data-mode="WIREFRAME" class="mode-btn px-2 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-400 hover:text-slate-200 transition">WIREFRAME</button>
+            <button data-mode="X-RAY" class="mode-btn px-2 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-400 hover:text-slate-200 transition">X-RAY</button>
+            <button data-mode="CABLE STRESS" class="mode-btn px-2 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-400 hover:text-slate-200 transition">CABLE STRESS</button>
+            <button data-mode="ELECTROMAGNETIC" class="mode-btn px-2 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-400 hover:text-slate-200 transition">EM FIELD</button>
+            <button data-mode="MECHANICAL INSPECTION" class="mode-btn px-2 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-400 hover:text-slate-200 transition">INSPECT</button>
+          </div>
+        </div>
+
+        <!-- Top-Right Quick Viewport Toggles -->
+        <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+          <span id="vessel-proximity-badge" class="hidden sm:inline-flex px-2 py-1 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">VESSEL: CLEAR</span>
+          <button id="btn-toggle-callouts" class="px-2 py-1 rounded-md bg-obsidian-900/85 hover:bg-obsidian-800 border border-sky-400/25 text-[10px] font-mono text-cyan-300 backdrop-blur-md">
+            PINS: <span id="callout-toggle-state" class="text-emerald-400 font-semibold">ON</span>
+          </button>
+          <button id="btn-auto-orbit" class="px-2 py-1 rounded-md bg-obsidian-900/85 hover:bg-obsidian-800 border border-sky-400/25 text-[10px] font-mono text-cyan-300 backdrop-blur-md">
+            ORBIT: <span id="auto-orbit-state" class="text-emerald-400 font-semibold">ON</span>
+          </button>
+          <button id="btn-fullscreen" class="px-2 py-1 rounded-md bg-obsidian-900/85 hover:bg-obsidian-800 border border-sky-400/25 text-[10px] font-mono text-slate-200 backdrop-blur-md" title="Toggle Fullscreen Showroom">
+            FULL
+          </button>
+        </div>
+      </div>
+
+      <!-- Camera Preset Bar (all presets across Engineering & Ocean Showroom) -->
+      <div class="absolute top-[74px] left-2.5 z-20 inline-flex flex-wrap items-center p-0.5 rounded-lg bg-obsidian-900/82 border border-sky-400/20 backdrop-blur-md max-w-[95%]">
+        <button data-cam="ISO" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold bg-slate-700 text-cyan-300">ISO</button>
+        <button data-cam="FRONT" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">FRONT</button>
+        <button data-cam="SIDE" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">SIDE</button>
+        <button data-cam="TOP" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">TOP</button>
+        <button data-cam="CABLE" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">CABLE</button>
+        <button data-cam="UNDERWATER" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">UNDERWATER</button>
+        <button data-cam="AERIAL" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">AERIAL</button>
+        <button data-cam="CLOSEUP" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">CLOSE-UP</button>
+        <button data-cam="FULL" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">FULL SYS</button>
+        <button data-cam="CINEMATIC" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">CINEMATIC</button>
+        <button data-cam="RESET" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-amber-300 hover:text-white">RESET</button>
+      </div>
+
+      <!-- Floating Ocean Showroom Controls (shown only in SHOWROOM view) -->
+      <div id="showroom-floating-hud" class="hidden absolute top-[112px] left-2.5 z-20 hud-panel rounded-xl p-2.5 w-[235px] space-y-2 text-[10px] font-mono">
+        <div class="text-cyan-300 font-bold tracking-wider uppercase">Ocean Showroom Controls</div>
+        <label class="flex items-center justify-between cursor-pointer text-slate-200">
+          <span>Marine Life (Fish &amp; Kelp)</span>
+          <input id="toggle-marine-life" type="checkbox" checked class="accent-cyan-400" />
+        </label>
+        <label class="flex items-center justify-between cursor-pointer text-slate-200">
+          <span>Marine Vessel Traffic</span>
+          <input id="toggle-ship-traffic" type="checkbox" checked class="accent-cyan-400" />
+        </label>
+        <label class="flex items-center justify-between cursor-pointer text-amber-200">
+          <span>Test Proximity Approach</span>
+          <input id="toggle-ship-approach" type="checkbox" class="accent-amber-400" />
+        </label>
+        <div class="pt-1.5 border-t border-slate-700/70">
+          <div class="text-[9px] text-slate-400 uppercase mb-1">Quick Sea State</div>
+          <div class="grid grid-cols-3 gap-1">
+            <button data-scenario="CALM" class="scenario-btn px-1.5 py-1 rounded text-[9px] font-mono bg-obsidian-900 text-slate-300 border border-slate-700">CALM</button>
+            <button data-scenario="NORMAL" class="scenario-btn px-1.5 py-1 rounded text-[9px] font-mono bg-obsidian-900 text-slate-300 border border-slate-700">NORMAL</button>
+            <button data-scenario="EXTREME" class="scenario-btn px-1.5 py-1 rounded text-[9px] font-mono bg-obsidian-900 text-amber-300 border border-slate-700">EXTREME</button>
+          </div>
+        </div>
+        <div class="text-[9px] text-slate-400 leading-tight">Drag to orbit 360° • Right-drag/Shift to pan • Scroll to zoom • Click any component to inspect</div>
+      </div>
+
+      <!-- Floating Emergency Wave Simulation Panel (shown in EMERGENCY view) -->
+      <div id="emergency-overlay-panel" class="hidden absolute top-[112px] left-2.5 z-30 hud-panel hud-brackets rounded-2xl p-3 w-[310px] max-h-[70vh] overflow-y-auto space-y-2.5 text-[10px] font-mono">
+        <div class="flex items-center justify-between">
+          <span class="text-amber-300 font-bold tracking-wider uppercase">Extreme Wave &amp; Emergency Sim</span>
+          <button id="btn-close-emergency-panel" class="text-slate-400 hover:text-white">✕</button>
+        </div>
+        <div class="text-[9px] text-slate-400 bg-obsidian-950/90 border border-slate-800 rounded px-2 py-1">
+          Simulated environment &amp; protection logic (not actual hardware cutoff).
+        </div>
+
+        <!-- 7 Selectable Scenarios -->
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-scenario="CALM" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-slate-300 border border-slate-700">CALM SEA</button>
+          <button data-scenario="NORMAL" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-slate-300 border border-slate-700">NORMAL</button>
+          <button data-scenario="MODERATE" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-slate-300 border border-slate-700">MODERATE</button>
+          <button data-scenario="ROUGH" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-slate-300 border border-slate-700">ROUGH SEA</button>
+          <button data-scenario="EXTREME" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-amber-300 border border-amber-500/40">EXTREME</button>
+          <button data-scenario="STORM" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-red-300 border border-red-500/40">STORM SURGE</button>
+          <button data-scenario="CUSTOM" class="scenario-btn col-span-2 px-2 py-1 rounded bg-obsidian-900 text-cyan-300 border border-cyan-500/40">CUSTOM WAVE PARAMETERS</button>
+        </div>
+
+        <!-- 9 Custom Controls -->
+        <div class="space-y-1.5 pt-1 border-t border-slate-800">
+          <div><div class="flex justify-between"><span>Wave Height</span><span id="env-height-val" class="text-cyan-300">3.5 cm</span></div><input id="env-height" type="range" min="0.8" max="10" step="0.1" value="3.5" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Wave Amplitude</span><span id="env-amp-val" class="text-cyan-300">3.5 cm</span></div><input id="env-amp" type="range" min="0.8" max="10" step="0.1" value="3.5" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Wave Frequency</span><span id="env-freq-val" class="text-cyan-300">0.55 Hz</span></div><input id="env-freq" type="range" min="0.2" max="1.2" step="0.01" value="0.55" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Wave Period</span><span id="env-period-val" class="text-cyan-300">1.82 s</span></div><input id="env-period" type="range" min="0.8" max="4.5" step="0.05" value="1.82" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Wave Direction</span><span id="env-dir-val" class="text-cyan-300">0°</span></div><input id="env-dir" type="range" min="-180" max="180" step="1" value="0" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Wave Speed</span><span id="env-speed-val" class="text-cyan-300">1.00×</span></div><input id="env-speed" type="range" min="0.4" max="2.5" step="0.05" value="1.0" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Wind Intensity</span><span id="env-wind-val" class="text-cyan-300">25%</span></div><input id="env-wind" type="range" min="0" max="100" step="1" value="25" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Current Intensity</span><span id="env-current-val" class="text-cyan-300">22%</span></div><input id="env-current" type="range" min="0" max="100" step="1" value="22" class="w-full hud-slider" /></div>
+          <div><div class="flex justify-between"><span>Sim Duration</span><span id="env-duration-val" class="text-cyan-300">60 s</span></div><input id="env-duration" type="range" min="15" max="300" step="5" value="60" class="w-full hud-slider" /></div>
+        </div>
+
+        <!-- Configurable Protection Thresholds -->
+        <div class="pt-1.5 border-t border-slate-800 space-y-1.5">
+          <div class="text-[9px] text-slate-400 uppercase font-semibold">Protection Thresholds (Simulated)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="block"><span class="text-slate-400">Max Wave (cm)</span><input id="th-wave" type="number" step="0.1" class="mt-0.5 w-full rounded bg-obsidian-950 border border-slate-700 px-1.5 py-1 text-white" /></label>
+            <label class="block"><span class="text-slate-400">Max Cable (N)</span><input id="th-tension" type="number" step="1" class="mt-0.5 w-full rounded bg-obsidian-950 border border-slate-700 px-1.5 py-1 text-white" /></label>
+            <label class="block"><span class="text-slate-400">Max Tilt (°)</span><input id="th-tilt" type="number" step="1" class="mt-0.5 w-full rounded bg-obsidian-950 border border-slate-700 px-1.5 py-1 text-white" /></label>
+            <label class="block"><span class="text-slate-400">Max Power (W)</span><input id="th-power" type="number" step="0.1" class="mt-0.5 w-full rounded bg-obsidian-950 border border-slate-700 px-1.5 py-1 text-white" /></label>
+          </div>
+          <div class="flex items-center justify-between">
+            <button id="btn-save-thresholds" class="px-2 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/30">Save Limits</button>
+            <span id="th-saved-msg" class="text-emerald-400 text-[9px]"></span>
+          </div>
+        </div>
+
+        <!-- Emergency Controls -->
+        <div class="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-slate-800">
+          <button class="js-estop py-1.5 rounded bg-red-600/85 hover:bg-red-500 text-white font-bold text-[9px]">E-STOP</button>
+          <button class="js-restore-normal py-1.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white font-bold text-[9px]">NORMAL</button>
+          <button class="js-reset-sim py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold text-[9px]">RESET</button>
+        </div>
+      </div>
+
+      <!-- Floating System Analytics Induction Waveform Panel (shown in ANALYTICS view) -->
+      <div id="analytics-overlay-panel" class="hidden absolute top-[112px] left-2.5 z-30 hud-panel hud-brackets rounded-2xl p-3 w-[340px] max-w-[92vw] space-y-2">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-xs font-display font-bold text-white uppercase tracking-wider">Electromagnetic Induction Scope</div>
+            <div class="text-[9px] font-mono text-slate-400">Live AC Coil EMF (before rectifier) vs Rectified DC</div>
+          </div>
+          <button id="btn-close-analytics-panel" class="text-slate-400 hover:text-white text-xs">✕</button>
+        </div>
+        <div class="relative h-[165px] w-full">
+          <canvas id="inductionWaveformChart"></canvas>
+        </div>
+        <div class="text-[9px] font-mono text-slate-400 leading-relaxed">
+          Faraday linear induction: voltage depends on relative vertical velocity between the moving magnet rod and damped submerged coil. No rotating motor or pulley.
+        </div>
+      </div>
+
+      <!-- Component Inspection Drawer (floating top-right when a component is clicked) -->
+      <div id="component-inspector" class="hidden absolute top-[112px] right-2.5 z-30 hud-panel hud-brackets rounded-2xl p-3 w-[265px] space-y-2 font-mono">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div id="insp-name" class="text-xs font-display font-bold text-white leading-tight">Component</div>
+            <div id="insp-role" class="text-[9px] text-cyan-300 uppercase tracking-wider mt-0.5">Role</div>
+          </div>
+          <button id="btn-close-inspector" class="text-slate-400 hover:text-white text-xs">✕</button>
+        </div>
+        <p id="insp-fn" class="text-[10px] font-sans text-slate-300 leading-relaxed"></p>
+        <div class="grid grid-cols-2 gap-1.5 text-[9px]">
+          <div class="p-1.5 rounded bg-obsidian-950 border border-slate-800"><span class="text-slate-500 block">STATUS</span><span id="insp-status" class="text-emerald-400 font-bold">NORMAL</span></div>
+          <div class="p-1.5 rounded bg-obsidian-950 border border-slate-800"><span class="text-slate-500 block">HEALTH</span><span id="insp-health" class="text-white font-bold tabular-nums">99.0%</span></div>
+        </div>
+        <div class="h-1.5 rounded-full bg-obsidian-950 overflow-hidden"><div id="insp-health-bar" class="h-full bg-emerald-400" style="width:99%"></div></div>
+        <div class="text-[10px] p-1.5 rounded bg-obsidian-950 border border-slate-800">
+          <div class="text-[8px] text-slate-500 uppercase">Position &amp; Motion</div>
+          <div id="insp-pos" class="text-cyan-200 tabular-nums">—</div>
+        </div>
+        <div class="text-[10px] p-1.5 rounded bg-obsidian-950 border border-slate-800">
+          <div class="text-[8px] text-slate-500 uppercase">Live Telemetry</div>
+          <div id="insp-telemetry" class="text-white tabular-nums">—</div>
+        </div>
+        <div id="insp-alerts" class="space-y-1"></div>
+      </div>
+
+      <!-- Floating 3D HUD Callout Pins -->
+      <div id="callout-layer" class="pointer-events-none absolute inset-0 overflow-hidden z-10">
+        <button id="pin-sonar" data-focus="SONAR" data-comp="SONAR" class="callout-pin hud-panel rounded-lg px-2 py-1 text-left">
+          <div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#00E5FF]"></span><span class="text-[8px] font-mono font-bold text-[#00E5FF]">HC-SR04 ULTRASONIC</span></div>
+          <div class="text-[10px] font-mono text-white font-semibold tabular-nums">H: <span id="pin-val-wave">3.50 cm</span></div>
+        </button>
+        <button id="pin-imu" data-focus="IMU" data-comp="IMU" class="callout-pin hud-panel rounded-lg px-2 py-1 text-left">
+          <div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span class="text-[8px] font-mono font-bold text-amber-300">MPU6050 IMU</span></div>
+          <div class="text-[10px] font-mono text-white font-semibold tabular-nums"><span id="pin-val-tilt">+2.1°</span> • <span id="pin-val-accel">+0.42 m/s²</span></div>
+        </button>
+        <button id="pin-gen" data-focus="GEN" data-comp="COIL" class="callout-pin hud-panel rounded-lg px-2 py-1 text-left">
+          <div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span class="text-[8px] font-mono font-bold text-emerald-300">INDUCTION COIL / INA219</span></div>
+          <div class="text-[10px] font-mono text-white font-semibold tabular-nums"><span id="pin-val-power">0.48 W</span> • <span id="pin-val-volt">3.20 V</span></div>
+        </button>
+        <button id="pin-cable" data-focus="CABLE" data-comp="CABLE" class="callout-pin hud-panel rounded-lg px-2 py-1 text-left">
+          <div class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span><span class="text-[8px] font-mono font-bold text-cyan-300">UMBILICAL CABLE</span></div>
+          <div class="text-[10px] font-mono text-white font-semibold tabular-nums"><span id="pin-val-curr">0.15 A</span> • <span id="pin-val-tension">11.4 N</span></div>
+        </button>
+      </div>
+
+      <!-- Vertical On-Screen Zoom Controls (Right edge, clear of bottom HUD strip) -->
+      <div class="absolute bottom-[78px] right-2.5 z-20 hud-panel hud-brackets rounded-xl py-2 px-1.5 flex flex-col items-center gap-1.5 font-mono w-[42px]" aria-label="3D Zoom controls">
+        <button id="btn-zoom-in" type="button" class="w-7 h-7 rounded-lg bg-obsidian-950 hover:bg-cyan-500/20 border border-sky-400/35 text-cyan-300 font-bold text-base leading-none flex items-center justify-center transition active:scale-95" title="Zoom In (+)">+</button>
+        <div class="h-[112px] w-7 flex items-center justify-center my-0.5">
+          <input id="slider-zoom" type="range" min="3.2" max="68" step="0.2" value="13.6" class="hud-slider-vertical" title="Drag up to zoom in, down to zoom out" aria-label="Vertical zoom level" />
+        </div>
+        <span id="zoom-pct-label" class="text-[9px] font-semibold text-cyan-200 leading-none tabular-nums">100%</span>
+        <button id="btn-zoom-out" type="button" class="w-7 h-7 rounded-lg bg-obsidian-950 hover:bg-cyan-500/20 border border-sky-400/35 text-cyan-300 font-bold text-base leading-none flex items-center justify-center transition active:scale-95" title="Zoom Out (−)">−</button>
+        <button id="btn-zoom-reset" type="button" class="w-7 h-6 rounded-md bg-obsidian-950 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 flex items-center justify-center transition active:scale-95" title="Reset Zoom">↺</button>
+      </div>
+
+      <!-- Bottom-Center Tactical HUD Strip -->
+      <div class="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-[600px]">
+        <div class="hud-panel hud-brackets rounded-xl px-3.5 py-2 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <div class="w-9 h-9 rounded-full border border-cyan-400/40 bg-obsidian-950 relative overflow-hidden shrink-0">
+              <svg viewBox="0 0 44 44" class="w-full h-full">
+                <g id="horizon-group" transform="rotate(0 22 22)">
+                  <rect x="-10" y="22" width="64" height="32" fill="rgba(0, 229, 255, 0.22)" />
+                  <line x1="-10" y1="22" x2="54" y2="22" stroke="#00E5FF" stroke-width="1.5" />
+                </g>
+                <line x1="12" y1="22" x2="18" y2="22" stroke="#F59E0B" stroke-width="1.5" />
+                <line x1="26" y1="22" x2="32" y2="22" stroke="#F59E0B" stroke-width="1.5" />
+                <circle cx="22" cy="22" r="1.5" fill="#F59E0B" />
+              </svg>
+            </div>
+            <div class="font-mono leading-tight">
+              <div class="text-[8px] text-slate-400 uppercase">Pitch / Tilt</div>
+              <div id="hud-strip-tilt" class="text-xs font-bold text-amber-300 tabular-nums">+2.1°</div>
+            </div>
+          </div>
+          <div class="font-mono leading-tight border-l border-slate-800 pl-3">
+            <div class="text-[8px] text-slate-400 uppercase">Buoy Heave</div>
+            <div id="hud-strip-heave" class="text-xs font-bold text-[#00E5FF] tabular-nums">+0.00 cm</div>
+          </div>
+          <div class="hidden sm:block font-mono leading-tight border-l border-slate-800 pl-3">
+            <div class="text-[8px] text-slate-400 uppercase">Rel Coil Motion</div>
+            <div id="hud-strip-rel" class="text-xs font-bold text-purple-300 tabular-nums">+0.00 cm</div>
+          </div>
+          <div class="flex-1 max-w-[155px] border-l border-slate-800 pl-3 font-mono">
+            <div class="flex justify-between text-[8px] uppercase mb-1">
+              <span class="text-slate-400">Cable Load</span>
+              <span id="hud-strip-load-pct" class="text-emerald-400 font-semibold tabular-nums">48%</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-obsidian-950 border border-slate-800 overflow-hidden">
+              <div id="hud-strip-load-bar" class="h-full bg-gradient-to-r from-[#00E5FF] to-emerald-400 transition-all duration-200" style="width:48%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT ANALYTICS, ALERTS & LAB NOTES RAIL -->
+    <aside id="right-rail" class="w-full lg:w-[345px] xl:w-[375px] shrink-0 border-t lg:border-t-0 lg:border-l border-sky-400/15 bg-obsidian-950/90 flex flex-col lg:overflow-hidden z-20">
+      <div class="p-2 border-b border-sky-400/15 flex items-center gap-1 bg-obsidian-900/70 shrink-0">
+        <button data-tab="ANALYTICS" class="right-tab-btn flex-1 py-1.5 px-1.5 rounded-lg text-[9px] font-mono font-semibold bg-cyan-500/20 text-[#00E5FF] border border-cyan-400/35 transition inline-flex items-center justify-center gap-1">ANALYTICS</button>
+        <button data-tab="SYSTEMS" class="right-tab-btn flex-1 py-1.5 px-1.5 rounded-lg text-[9px] font-mono font-semibold text-slate-400 hover:text-slate-200 border border-transparent transition inline-flex items-center justify-center gap-1">SYSTEMS</button>
+        <button data-tab="ALERTS" class="right-tab-btn flex-1 py-1.5 px-1.5 rounded-lg text-[9px] font-mono font-semibold text-slate-400 hover:text-slate-200 border border-transparent transition inline-flex items-center justify-center gap-1">
+          <span>ALERTS</span>
+          <span id="tab-alerts-badge" class="px-1 rounded-full text-[9px] bg-red-500/25 text-red-300 border border-red-500/40 tabular-nums">2</span>
+        </button>
+        <button data-tab="DEVICE" class="right-tab-btn flex-1 py-1.5 px-1.5 rounded-lg text-[9px] font-mono font-semibold text-slate-400 hover:text-slate-200 border border-transparent transition inline-flex items-center justify-center gap-1">NOTES</button>
+      </div>
+
+      <div class="flex-1 p-2.5 lg:overflow-y-auto space-y-2.5">
+        <!-- ANALYTICS TAB -->
+        <div id="tab-ANALYTICS" class="space-y-2.5">
+          <div class="hud-panel rounded-xl p-2.5">
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <div>
+                <h2 class="text-[11px] font-display font-semibold text-white uppercase tracking-wider">Wave &amp; Power Analytics</h2>
+                <p class="text-[9px] text-slate-400">Ultrasonic height (cm) vs. DC power (W)</p>
+              </div>
+              <div class="inline-flex p-0.5 rounded-md bg-obsidian-950 border border-sky-400/15">
+                <button data-tf="1h" class="tf-btn px-1.5 py-0.5 rounded text-[9px] font-mono bg-cyan-500/20 text-[#00E5FF]">1h</button>
+                <button data-tf="6h" class="tf-btn px-1.5 py-0.5 rounded text-[9px] font-mono text-slate-400 hover:text-slate-200">6h</button>
+                <button data-tf="12h" class="tf-btn px-1.5 py-0.5 rounded text-[9px] font-mono text-slate-400 hover:text-slate-200">12h</button>
+                <button data-tf="24h" class="tf-btn px-1.5 py-0.5 rounded text-[9px] font-mono text-slate-400 hover:text-slate-200">24h</button>
+              </div>
+            </div>
+            <div class="relative h-[195px] w-full"><canvas id="wavePowerChart"></canvas></div>
+          </div>
+
+          <div class="hud-panel rounded-xl p-2.5">
+            <div class="mb-1.5">
+              <h2 class="text-[11px] font-display font-semibold text-white uppercase tracking-wider">Buoy Motion (IMU)</h2>
+              <p class="text-[9px] text-slate-400">MPU6050 vertical accel (m/s²) &amp; tilt (°)</p>
+            </div>
+            <div class="relative h-[185px] w-full"><canvas id="buoyMotionChart"></canvas></div>
+          </div>
+        </div>
+
+        <!-- SYSTEMS TAB: Battery/BMS, Offline Buffer, GPS Drift/Geofence, Remote Control & Fault Injection -->
+        <div id="tab-SYSTEMS" class="hidden space-y-2.5 text-[10px] font-mono">
+          <!-- 1. Self-Rechargeable Battery & BMS -->
+          <div class="hud-panel rounded-xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-cyan-400 font-bold uppercase tracking-wider">Battery &amp; BMS (Sim)</span>
+              <select id="bms-chem" class="rounded bg-obsidian-950 border border-slate-700 px-1.5 py-0.5 text-[9px] text-white">
+                <option value="LiFePO4">LiFePO4</option>
+                <option value="Li-ion">Li-ion</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-white font-bold text-sm tabular-nums"><span id="bms-soc">68.5</span>% <span class="text-[9px] text-slate-400 font-normal">SoC</span></span>
+              <span id="bms-state" class="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CHARGING</span>
+            </div>
+            <div class="h-2 rounded-full bg-obsidian-950 border border-slate-800 overflow-hidden">
+              <div id="bms-soc-bar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300" style="width:68.5%"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-1 text-[9px] text-center">
+              <div class="p-1 rounded bg-obsidian-950 border border-slate-800"><span class="text-slate-500 block">VOLT</span><span id="bms-volt" class="text-white tabular-nums">3.31V</span></div>
+              <div class="p-1 rounded bg-obsidian-950 border border-slate-800"><span class="text-slate-500 block">IN/OUT</span><span id="bms-io" class="text-emerald-300 tabular-nums">+0.18W</span></div>
+              <div class="p-1 rounded bg-obsidian-950 border border-slate-800"><span class="text-slate-500 block">ESP32</span><span id="bms-load" class="text-amber-300 tabular-nums">0.24W</span></div>
+            </div>
+          </div>
+
+          <!-- 2. Offline Mode & microSD Buffer -->
+          <div class="hud-panel rounded-xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-cyan-400 font-bold uppercase tracking-wider">Offline &amp; microSD Buffer</span>
+              <button id="btn-toggle-wifi" class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">WI-FI: ON</button>
+            </div>
+            <div class="flex justify-between text-[9px]">
+              <span class="text-slate-400">Buffer Queue</span>
+              <span class="text-white tabular-nums"><span id="sd-queued">0</span> / 500</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-obsidian-950 border border-slate-800 overflow-hidden">
+              <div id="sd-bar" class="h-full bg-amber-400 transition-all duration-200" style="width:0%"></div>
+            </div>
+            <div class="flex justify-between text-[9px] text-slate-400">
+              <span>Status: <span id="sd-status" class="text-emerald-300">Live</span></span>
+              <span>Synced: <span id="sd-synced" class="text-white tabular-nums">142</span></span>
+            </div>
+          </div>
+
+          <!-- 3. Simulated GPS Drift & Geofence Map -->
+          <div class="hud-panel rounded-xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-cyan-400 font-bold uppercase tracking-wider">GPS Drift &amp; Geofence</span>
+              <button id="btn-reset-gps" class="text-[9px] text-slate-300 hover:text-cyan-300 underline">Anchor Reset</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <canvas id="gps-map-canvas" width="110" height="110" class="rounded-lg bg-obsidian-950 border border-sky-400/25 shrink-0"></canvas>
+              <div class="space-y-1 text-[9px] flex-1 min-w-0">
+                <div><span class="text-slate-500 block">LAT / LNG (SIM)</span><span id="gps-coords" class="text-white tabular-nums block truncate">13.0827, 80.2707</span></div>
+                <div><span class="text-slate-500">Drift: </span><span id="gps-dist" class="text-cyan-300 tabular-nums font-bold">0.0 m</span></div>
+                <div id="gps-status" class="inline-block px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">IN GEOFENCE</div>
+                <label class="block pt-0.5">
+                  <span class="text-slate-400 flex justify-between"><span>Fence</span><span id="gps-fence-val">35 m</span></span>
+                  <input id="gps-fence-slider" type="range" min="10" max="80" step="5" value="35" class="w-full hud-slider" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Remote Control Commands (Dashboard -> ESP32) -->
+          <div class="hud-panel rounded-xl p-2.5 space-y-1.5">
+            <div class="text-cyan-400 font-bold uppercase tracking-wider">Remote Control (Sim Link)</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="cmd-cutoff" class="py-1 rounded bg-red-600/75 hover:bg-red-500 text-white font-bold text-[9px]">REMOTE CUTOFF</button>
+              <button id="cmd-reset" class="py-1 rounded bg-emerald-600/75 hover:bg-emerald-500 text-white font-bold text-[9px]">FORCE RESET</button>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[9px]">
+              <span class="text-slate-400">Sample Rate</span>
+              <select id="cmd-rate" class="rounded bg-obsidian-950 border border-slate-700 px-1.5 py-0.5 text-white">
+                <option value="0.5">0.5 Hz</option>
+                <option value="1" selected>1 Hz</option>
+                <option value="2">2 Hz</option>
+                <option value="5">5 Hz</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[9px]">
+              <label class="flex items-center justify-between bg-obsidian-950 border border-slate-800 rounded px-2 py-1 cursor-pointer">
+                <span>Low Power</span><input id="cmd-low-power" type="checkbox" class="accent-cyan-400" />
+              </label>
+              <label class="flex items-center justify-between bg-obsidian-950 border border-slate-800 rounded px-2 py-1 cursor-pointer">
+                <span>BLE Finder</span><input id="cmd-ble" type="checkbox" checked class="accent-cyan-400" />
+              </label>
+            </div>
+            <div id="cmd-log" class="max-h-20 overflow-y-auto space-y-0.5 text-[9px] text-slate-300 bg-obsidian-950 border border-slate-800 rounded p-1.5"></div>
+          </div>
+
+          <!-- 5. Fault Injection -->
+          <div class="hud-panel rounded-xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-amber-300 font-bold uppercase tracking-wider">Fault Injection</span>
+              <button id="btn-clear-faults" class="text-[9px] text-cyan-300 hover:underline">Clear All</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1 text-[9px]">
+              <label class="flex items-center gap-1.5 bg-obsidian-950 border border-slate-800 rounded px-1.5 py-1 cursor-pointer"><input id="fault-sonar" type="checkbox" class="accent-red-400" /><span>HC-SR04 Loss</span></label>
+              <label class="flex items-center gap-1.5 bg-obsidian-950 border border-slate-800 rounded px-1.5 py-1 cursor-pointer"><input id="fault-imu" type="checkbox" class="accent-red-400" /><span>IMU Stuck/Noise</span></label>
+              <label class="flex items-center gap-1.5 bg-obsidian-950 border border-slate-800 rounded px-1.5 py-1 cursor-pointer"><input id="fault-ina" type="checkbox" class="accent-red-400" /><span>INA219 Open</span></label>
+              <label class="flex items-center gap-1.5 bg-obsidian-950 border border-slate-800 rounded px-1.5 py-1 cursor-pointer"><input id="fault-cable" type="checkbox" class="accent-red-400" /><span>Cable Fault</span></label>
+            </div>
+            <label class="block text-[9px]">
+              <span class="flex justify-between text-slate-300 mb-0.5"><span>Biofouling / Corrosion Drag</span><span id="fault-foul-val" class="text-amber-300">0%</span></span>
+              <input id="fault-foul" type="range" min="0" max="100" step="1" value="0" class="w-full hud-slider" />
+            </label>
+            <label class="flex items-center justify-between bg-red-950/50 border border-red-500/35 rounded px-2 py-1 text-[9px] text-red-200 cursor-pointer">
+              <span class="font-bold">Simulate Capsize (Roll ~170°)</span>
+              <input id="fault-capsize" type="checkbox" class="accent-red-500" />
+            </label>
+          </div>
+        </div>
+
+        <!-- ALERTS TAB -->
+        <div id="tab-ALERTS" class="hidden space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-xs font-display font-semibold text-white uppercase tracking-wider">Recent Alerts</h2>
+              <p class="text-[9px] text-slate-400">Threshold, vessel &amp; protection events</p>
+            </div>
+            <div class="flex items-center gap-1">
+              <button id="btn-ack-all" class="px-2 py-1 rounded-md text-[9px] font-mono bg-obsidian-800 hover:bg-obsidian-700 text-slate-300 border border-slate-700">Ack All</button>
+              <button id="btn-view-all-alerts" class="px-2 py-1 rounded-md text-[9px] font-mono bg-cyan-500/15 hover:bg-cyan-500/25 text-[#00E5FF] border border-cyan-500/30">View All</button>
+            </div>
+          </div>
+          <div id="alerts-list" class="space-y-1.5"></div>
+        </div>
+
+        <!-- DEVICE & NOTES TAB -->
+        <div id="tab-DEVICE" class="hidden space-y-2.5">
+          <div class="hud-panel rounded-xl p-2.5 space-y-2">
+            <h2 class="text-xs font-display font-semibold text-white uppercase tracking-wider">Device Overview</h2>
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+              <div class="p-2 rounded-lg bg-obsidian-950/80 border border-slate-800"><div class="text-[8px] text-slate-500 uppercase">Link Quality</div><div id="dev-quality" class="text-emerald-400 font-semibold mt-0.5 tabular-nums">99.4%</div></div>
+              <div class="p-2 rounded-lg bg-obsidian-950/80 border border-slate-800"><div class="text-[8px] text-slate-500 uppercase">Session Uptime</div><div id="dev-uptime" class="text-white font-semibold mt-0.5 tabular-nums">2m 16s</div></div>
+              <div class="p-2 rounded-lg bg-obsidian-950/80 border border-slate-800"><div class="text-[8px] text-slate-500 uppercase">Prototype Tank</div><div class="text-[#00E5FF] font-semibold mt-0.5">90 × 50 cm</div></div>
+              <div class="p-2 rounded-lg bg-obsidian-950/80 border border-slate-800"><div class="text-[8px] text-slate-500 uppercase">Data Source</div><div class="text-sky-300 font-semibold mt-0.5">MOCK SIM</div></div>
+            </div>
+            <div class="p-2 rounded-lg bg-obsidian-950/80 border border-slate-800 text-[9px] font-mono text-slate-300">
+              <span class="text-slate-500 block text-[8px] uppercase mb-0.5">Architecture</span>
+              White Box Buoy • Linear Induction Coil • HC-SR04 • MPU6050 • ESP32 • Rectifier • INA219
+            </div>
+          </div>
+
+          <div class="hud-panel rounded-xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-xs font-display font-semibold text-white uppercase tracking-wider">Lab Notes</h2>
+                <p class="text-[9px] text-slate-400">Saved locally in browser</p>
+              </div>
+              <button id="btn-open-note-modal" class="px-2 py-1 rounded-md text-[9px] font-mono font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 text-[#00E5FF] border border-cyan-400/35">+ Add Note</button>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              <button data-cat="All" class="note-filter-btn px-2 py-0.5 rounded text-[9px] font-mono bg-cyan-500/20 text-[#00E5FF] border border-cyan-400/35">All</button>
+              <button data-cat="Observation" class="note-filter-btn px-2 py-0.5 rounded text-[9px] font-mono text-slate-400 border border-slate-800">Observation</button>
+              <button data-cat="Testing" class="note-filter-btn px-2 py-0.5 rounded text-[9px] font-mono text-slate-400 border border-slate-800">Testing</button>
+              <button data-cat="Maintenance" class="note-filter-btn px-2 py-0.5 rounded text-[9px] font-mono text-slate-400 border border-slate-800">Maintenance</button>
+            </div>
+            <div id="notes-list" class="space-y-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- MODALS: ADD NOTE & VIEW ALL ALERTS -->
+  <div id="note-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="hud-panel hud-brackets w-full max-w-md rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-display font-semibold text-white uppercase tracking-wider">Add Lab Observation</h3>
+        <button id="btn-close-note-modal" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <form id="note-form" class="space-y-3">
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-slate-400 mb-1">Category</label>
+          <select id="note-category" class="w-full rounded-lg bg-obsidian-950 border border-sky-400/25 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E5FF]">
+            <option value="Observation">Observation</option>
+            <option value="Testing">Testing</option>
+            <option value="Maintenance">Maintenance</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-slate-400 mb-1">Title</label>
+          <input id="note-title" type="text" required placeholder="e.g., Storm surge cutoff verified" class="w-full rounded-lg bg-obsidian-950 border border-sky-400/25 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E5FF]" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-slate-400 mb-1">Details</label>
+          <textarea id="note-desc" rows="3" required placeholder="Enter observation or diagnostic details..." class="w-full rounded-lg bg-obsidian-950 border border-sky-400/25 px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00E5FF]"></textarea>
+        </div>
+        <label class="flex items-start gap-2 p-2.5 rounded-lg bg-obsidian-950/90 border border-sky-400/20 cursor-pointer">
+          <input id="note-attach-snapshot" type="checkbox" checked class="mt-0.5" />
+          <div class="text-[11px] font-mono">
+            <div class="text-cyan-300">Attach Live Telemetry Snapshot</div>
+            <div id="modal-snapshot-preview" class="text-slate-400 tabular-nums">3.50 cm • 0.48 W • 3.20 V</div>
+          </div>
+        </label>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" id="btn-cancel-note" class="px-3 py-1.5 rounded-lg text-xs font-mono bg-obsidian-800 text-slate-300 border border-slate-700">Cancel</button>
+          <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-[#00E5FF] text-obsidian-950">Save Note</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="alerts-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="hud-panel hud-brackets w-full max-w-xl rounded-2xl p-5 max-h-[82vh] flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-display font-semibold text-white uppercase tracking-wider">All Threshold &amp; Protection Events</h3>
+        <button id="btn-close-alerts-modal" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div id="alerts-modal-list" class="space-y-2 overflow-y-auto flex-1 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Modular Classic Scripts (work on both http://localhost and file://) -->
+  <script src="./digital-twin/simulation.js"></script>
+  <script src="./digital-twin/scene.js"></script>
+  <script src="./digital-twin/ui.js"></script>
+</body>
+</html>

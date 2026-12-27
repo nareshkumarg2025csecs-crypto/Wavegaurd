@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   Bell,
+  Box,
   ChartNoAxesCombined,
   History,
   Info,
@@ -101,6 +102,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             </NavLink>
           );
         })}
+
+        <a
+          href="/digital-twin.html"
+          onClick={onCloseMobile}
+          className="group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-primary bg-primary-light/60 hover:bg-primary-light transition-colors mt-3 border border-primary/20"
+        >
+          <span className="flex items-center gap-3">
+            <Box size={20} strokeWidth={1.8} className="text-primary" />
+            <span>3D Digital Twin</span>
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary text-white">
+            3D
+          </span>
+        </a>
       </nav>
 
       {/* Bottom Data Mode Footer */}

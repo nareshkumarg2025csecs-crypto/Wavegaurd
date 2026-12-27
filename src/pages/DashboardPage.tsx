@@ -4,6 +4,7 @@ import {
   Activity,
   BatteryCharging,
   Bell,
+  Box,
   Check,
   Database,
   Gauge,
@@ -135,6 +136,13 @@ export const DashboardPage: React.FC = () => {
             <Plus size={17} strokeWidth={1.8} />
             Add Note
           </button>
+          <a
+            href="/digital-twin.html"
+            className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-primary-light px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary/15 transition-colors"
+          >
+            <Box size={16} strokeWidth={1.8} />
+            3D Digital Twin
+          </a>
           <Link
             to="/analytics"
             className="inline-flex items-center gap-2 rounded-xl border border-border bg-bg px-4 py-2.5 text-sm font-semibold text-heading hover:bg-slate-100 transition-colors"
