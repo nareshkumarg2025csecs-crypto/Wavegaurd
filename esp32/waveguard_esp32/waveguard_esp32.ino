@@ -1,38 +1,51 @@
 /*
- * WaveGuard ESP32 Telemetry Firmware
+ * WaveGuard ESP32 Telemetry & Wi-Fi Positioning Firmware
  * Sensors: HC-SR04 (Ultrasonic), MPU6050 (IMU), INA219 (Voltage/Current/Power)
  * Libraries needed in Arduino IDE:
  *   - Adafruit INA219
  *   - Adafruit MPU6050
  *   - Adafruit Unified Sensor
+ *
+ * NOTE: Wi-Fi positioning scans real nearby BSSID/RSSI values asynchronously
+ *       and uploads them to your authenticated FastAPI backend.
+ *       The Google Geolocation API key MUST NEVER be placed in this firmware!
  */
 
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Wire.h>
+#include <time.h>
 #include <Adafruit_INA219.h>
 #include <Adafruit_MPU6050.h>
 #include <Adafruit_Sensor.h>
+#include "wifi_positioning.h"
 
-// 1. Wi-Fi Credentials
+// 1. Wi-Fi Credentials (configure before flashing; never commit real passwords)
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
 
-// 2. Supabase Edge Function Endpoint & Device Key
+// 2. Existing Supabase Telemetry Endpoint & Shared Device Key
 const char* INGEST_URL = "https://abwlcdqvbyreqxascmaj.supabase.co/functions/v1/ingest-telemetry";
 const char* DEVICE_API_KEY = "YOUR_CHOSEN_DEVICE_API_KEY";
 const char* DEVICE_ID = "WAVEGUARD_001";
 
-// 3. Ultrasonic Pins (HC-SR04) & Tank Baseline Distance
+// 3. FastAPI Wi-Fi Positioning Endpoint (HTTPS in production!)
+// Example local dev: "http://192.168.1.50:8000/api/v1/device/location/wifi-scan"
+const char* WIFI_LOCATION_URL = "https://YOUR_BACKEND_DOMAIN/api/v1/device/location/wifi-scan";
+const unsigned long LOCATION_SCAN_INTERVAL_MS = 120000UL; // Every 2 minutes
+
+// 4. Ultrasonic Pins (HC-SR04) & Tank Baseline Distance
 const int TRIG_PIN = 5;
 const int ECHO_PIN = 18;
 const float CALM_WATER_DIST_CM = 20.0; // Distance from sensor to calm water surface
 
 Adafruit_INA219 ina219;
 Adafruit_MPU6050 mpu;
+WaveGuardWifiPositioning wifiLocator;
 
 unsigned long lastSendMs = 0;
+unsigned long lastReconnectAttemptMs = 0;
 float energyWh = 0.0;
 
 float readUltrasonicCm() {
@@ -45,6 +58,15 @@ float readUltrasonicCm() {
   long duration = pulseIn(ECHO_PIN, HIGH, 25000);
   if (duration == 0) return CALM_WATER_DIST_CM;
   return (duration * 0.0343f) / 2.0f;
+}
+
+void ensureWifiConnected(unsigned long nowMs) {
+  if (WiFi.status() == WL_CONNECTED) return;
+  if (nowMs - lastReconnectAttemptMs < 10000UL) return;
+  lastReconnectAttemptMs = nowMs;
+  Serial.println("[WIFI] Reconnecting without restarting ESP32...");
+  WiFi.disconnect(false);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
 }
 
 void setup() {
@@ -63,18 +85,37 @@ void setup() {
     mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
   }
 
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.print("Connecting to Wi-Fi");
-  while (WiFi.status() != WL_CONNECTED) {
+  unsigned long waitStart = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 15000UL) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("\nWi-Fi connected!");
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("\nWi-Fi connected! IP: " + WiFi.localIP().toString());
+    configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  } else {
+    Serial.println("\nWi-Fi not ready yet; sensor loop will continue & retry safely.");
+  }
+
+  // Initialize non-blocking Wi-Fi positioning module
+  wifiLocator.begin(WIFI_LOCATION_URL, DEVICE_ID, DEVICE_API_KEY, LOCATION_SCAN_INTERVAL_MS);
 }
 
 void loop() {
   unsigned long now = millis();
-  if (now - lastSendMs < 1000) return; // 1 Hz sampling
+  bool wifiOk = (WiFi.status() == WL_CONNECTED);
+
+  // Non-blocking reconnect (never reboots ESP32 for temporary network loss)
+  ensureWifiConnected(now);
+
+  // Non-blocking async Wi-Fi BSSID scan & upload (independent of 1 Hz sensor loop)
+  wifiLocator.update(now, wifiOk);
+
+  if (now - lastSendMs < 1000) return; // 1 Hz telemetry sampling
   lastSendMs = now;
 
   // Read Ultrasonic -> Wave Height (cm)
@@ -95,11 +136,12 @@ void loop() {
   float powerW = voltageV * currentA;
   energyWh += powerW / 3600.0f;
 
-  if (WiFi.status() == WL_CONNECTED) {
+  if (wifiOk) {
     WiFiClientSecure client;
     client.setInsecure(); // Use root CA cert in production
 
     HTTPClient http;
+    http.setTimeout(5000);
     http.begin(client, INGEST_URL);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("x-device-key", DEVICE_API_KEY);

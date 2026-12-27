@@ -16,6 +16,10 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const DEMO_SESSION_KEY = 'waveguard_demo_user';
+const MYSQL_TOKEN_KEY = 'waveguard_mysql_token';
+const AUTH_API_BASE =
+  (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:8000';
 
 const DEMO_USER: UserProfile = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -46,6 +50,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let mounted = true;
 
     async function init() {
+      // 1. Try restoring MySQL FastAPI bearer session first
+      const savedToken = localStorage.getItem(MYSQL_TOKEN_KEY);
+      if (savedToken) {
+        try {
+          const resp = await fetch(`${AUTH_API_BASE}/api/v1/auth/me`, {
+            headers: { Authorization: `Bearer ${savedToken}` },
+          });
+          if (resp.ok) {
+            const json = await resp.json();
+            if (mounted && json.user) {
+              setUser(json.user as UserProfile);
+              setLoading(false);
+              return;
+            }
+          } else {
+            localStorage.removeItem(MYSQL_TOKEN_KEY);
+          }
+        } catch {
+          // Backend unreachable; fall through to Supabase / demo check
+        }
+      }
+
+      // 2. Fallback to Supabase session if configured
       if (isSupabaseConfigured && supabase) {
         const { data } = await supabase.auth.getSession();
         if (mounted) {
@@ -76,7 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (mapped) {
           localStorage.removeItem(DEMO_SESSION_KEY);
           setUser(mapped);
-        } else if (!localStorage.getItem(DEMO_SESSION_KEY)) {
+        } else if (!localStorage.getItem(DEMO_SESSION_KEY) && !localStorage.getItem(MYSQL_TOKEN_KEY)) {
           setUser(null);
         }
       });
@@ -92,34 +119,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signIn = async (email: string, password: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      localStorage.setItem(DEMO_SESSION_KEY, '1');
-      setUser({
-        ...DEMO_USER,
-        email,
-        name: email.split('@')[0],
+    // Primary: MySQL FastAPI authentication
+    try {
+      const resp = await fetch(`${AUTH_API_BASE}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
       });
-      return { error: null };
+      const json = await resp.json();
+      if (resp.ok && json.access_token && json.user) {
+        localStorage.removeItem(DEMO_SESSION_KEY);
+        localStorage.setItem(MYSQL_TOKEN_KEY, json.access_token);
+        setUser(json.user as UserProfile);
+        return { error: null };
+      }
+      return { error: json.detail || 'Invalid email or password.' };
+    } catch {
+      return {
+        error: `Cannot reach MySQL auth backend at ${AUTH_API_BASE}. Start FastAPI with: uvicorn backend.main:app --port 8000`,
+      };
     }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return { error: error ? error.message : null };
   };
 
   const signUp = async (email: string, password: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      return signIn(email, password);
+    try {
+      const resp = await fetch(`${AUTH_API_BASE}/api/v1/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const json = await resp.json();
+      if (resp.ok && json.access_token && json.user) {
+        localStorage.removeItem(DEMO_SESSION_KEY);
+        localStorage.setItem(MYSQL_TOKEN_KEY, json.access_token);
+        setUser(json.user as UserProfile);
+        return { error: null };
+      }
+      return { error: json.detail || 'Could not create account.' };
+    } catch {
+      return {
+        error: `Cannot reach MySQL auth backend at ${AUTH_API_BASE}. Start FastAPI with: uvicorn backend.main:app --port 8000`,
+      };
     }
-    const { error } = await supabase.auth.signUp({ email, password });
-    return { error: error ? error.message : null };
   };
 
   const signInDemo = () => {
+    localStorage.removeItem(MYSQL_TOKEN_KEY);
     localStorage.setItem(DEMO_SESSION_KEY, '1');
     setUser(DEMO_USER);
   };
 
   const signOut = async () => {
     localStorage.removeItem(DEMO_SESSION_KEY);
+    localStorage.removeItem(MYSQL_TOKEN_KEY);
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
