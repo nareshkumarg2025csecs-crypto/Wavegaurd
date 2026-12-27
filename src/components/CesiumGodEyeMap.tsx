@@ -235,15 +235,6 @@ function createImageryProvider(Cesium: any, mode: LayerMode) {
   });
 }
 
-/** Compute a safe maximum (least-steep) pitch angle so the Earth NEVER drops below the horizon when zooming out (Google Earth style). */
-function safePitchDegForAlt(altM: number, currentPitchDeg: number): number {
-  // Smoothly ramp pitch toward -90° (straight down at Earth center) between 15 km and 600 km
-  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(220, altM)) - 4.18) / 1.6));
-  const maxAllowed = -22 * (1 - t) + -90 * t; // e.g., at 18,000 km -> strictly -90°
-  const clampedCur = Number.isFinite(currentPitchDeg) ? currentPitchDeg : -45;
-  return Math.max(-90, Math.min(maxAllowed, clampedCur));
-}
-
 function formatAltitude(meters: number): string {
   if (!Number.isFinite(meters) || meters < 0) return '—';
   if (meters >= 1000000) return `${(meters / 1000000).toFixed(1)}M m`;
@@ -287,7 +278,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const opacityRef = useRef<number>(0.72);
   const viewModeRef = useRef<'3d' | '2d'>(viewMode);
   const selectPortRef = useRef<(port: MaritimePort) => void>(() => {});
-  const sliderAnchorRef = useRef<{ lat: number; lng: number; heading: number; pitchDeg: number } | null>(null);
+  const isDraggingZoomRef = useRef<boolean>(false);
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -430,55 +421,22 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     viewer.scene.preRender.addEventListener(onPreRender);
   }, [accuracyM, onViewModeChange, releaseCamera, targetLat, targetLng]);
 
-  // Capture the EXACT ground point under '+' ONCE when user begins dragging the zoom bar
-  const captureSliderAnchor = useCallback(() => {
-    const viewer = viewerRef.current;
-    const Cesium = cesiumRef.current;
-    if (!viewer || viewer.isDestroyed() || !Cesium) return;
-    const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
-    const canvas = viewer.scene.canvas as HTMLCanvasElement;
-    const centerPx = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
-    const hit = viewer.camera.pickEllipsoid(centerPx, viewer.scene.globe.ellipsoid);
-
-    let lat: number | null = null;
-    let lng: number | null = null;
-    if (hit && Number.isFinite(hit.x) && Number.isFinite(hit.y) && Number.isFinite(hit.z)) {
-      const c = Cesium.Cartographic.fromCartesian(hit);
-      if (c && Number.isFinite(c.latitude) && Number.isFinite(c.longitude)) {
-        lat = Cesium.Math.toDegrees(c.latitude);
-        lng = Cesium.Math.toDegrees(c.longitude);
-      }
-    }
-    if (lat === null || lng === null) {
-      if (targetLat !== null && targetLng !== null) {
-        lat = targetLat;
-        lng = targetLng;
-      } else {
-        const fc = viewer.camera.positionCartographic;
-        if (fc && Number.isFinite(fc.latitude) && Number.isFinite(fc.longitude)) {
-          lat = Cesium.Math.toDegrees(fc.latitude);
-          lng = Cesium.Math.toDegrees(fc.longitude);
-        }
-      }
-    }
-    if (lat === null || lng === null) return;
-    sliderAnchorRef.current = {
-      lat,
-      lng,
-      heading: is2D ? 0 : Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0,
-      pitchDeg: is2D
-        ? -90
-        : Number.isFinite(viewer.camera.pitch)
-        ? Math.max(-90, Math.min(-22, Cesium.Math.toDegrees(viewer.camera.pitch)))
-        : -45,
+  // Clear zoom drag flag even if pointer is released outside the narrow vertical bar
+  useEffect(() => {
+    const clearDrag = () => {
+      isDraggingZoomRef.current = false;
     };
-  }, [targetLat, targetLng]);
-
-  const releaseSliderAnchor = useCallback(() => {
-    sliderAnchorRef.current = null;
+    window.addEventListener('pointerup', clearDrag);
+    window.addEventListener('pointercancel', clearDrag);
+    window.addEventListener('touchend', clearDrag);
+    return () => {
+      window.removeEventListener('pointerup', clearDrag);
+      window.removeEventListener('pointercancel', clearDrag);
+      window.removeEventListener('touchend', clearDrag);
+    };
   }, []);
 
-  // Zoom IN/OUT pinned strictly to the captured anchor under '+' for the ENTIRE drag (ZERO drift!)
+  // Pure native Cesium zoomIn/zoomOut — NEVER rewrites lat/lng/heading/pitch, NEVER sticks!
   const applyZoomAltitude = useCallback(
     (sliderVal: number) => {
       setZoomSlider(sliderVal);
@@ -488,27 +446,19 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       if (!viewer || viewer.isDestroyed() || !Cesium) return;
       releaseCamera();
 
-      if (!sliderAnchorRef.current) {
-        captureSliderAnchor();
+      const curH = viewer.camera.positionCartographic?.height;
+      if (!Number.isFinite(curH)) return;
+      const desiredH = sliderToAlt(sliderVal);
+      const diff = curH - desiredH;
+      if (Math.abs(diff) < 1) return;
+
+      if (diff > 0) {
+        viewer.camera.zoomIn(Math.min(diff, Math.max(0, curH - MIN_ALT_M)));
+      } else {
+        viewer.camera.zoomOut(Math.abs(diff));
       }
-      const anchor = sliderAnchorRef.current;
-      if (!anchor) return;
-
-      const desiredDist = sliderToAlt(sliderVal);
-      const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
-      const nextPitchDeg = is2D ? -90 : safePitchDegForAlt(desiredDist, anchor.pitchDeg);
-
-      const camPose = computeLookDestination(
-        Cesium,
-        anchor.lat,
-        anchor.lng,
-        desiredDist,
-        nextPitchDeg,
-        anchor.heading
-      );
-      viewer.camera.setView(camPose);
     },
-    [captureSliderAnchor, releaseCamera]
+    [releaseCamera]
   );
 
   // One-click MapPin button: 5.0 s cinematic dive to ESP32 (safe 260 m altitude) ↔ full Earth (16,500 km)
@@ -734,7 +684,10 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             lat: Cesium.Math.toDegrees(carto.latitude),
             lng: Cesium.Math.toDegrees(carto.longitude),
           });
-          setZoomSlider(altToSlider(carto.height));
+          // Never fight the user's finger while dragging the vertical zoom slider!
+          if (!isDraggingZoomRef.current) {
+            setZoomSlider(altToSlider(carto.height));
+          }
           // Update exact lat/lng under the tiny center '+' crosshair
           const cPx = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
           const aimHit = viewer.camera.pickEllipsoid(cPx, viewer.scene.globe.ellipsoid);
@@ -1449,9 +1402,16 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   }, []);
 
   const handleZoomStep = (direction: 'in' | 'out') => {
-    captureSliderAnchor();
-    applyZoomAltitude(Math.max(0, Math.min(100, zoomSlider + (direction === 'in' ? 8 : -8))));
-    releaseSliderAnchor();
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDestroyed()) return;
+    releaseCamera();
+    setLocZoomMaxIn(false);
+    const curH = Math.max(MIN_ALT_M, viewer.camera.positionCartographic?.height ?? 1000);
+    if (direction === 'in') {
+      viewer.camera.zoomIn(Math.min(curH * 0.4, Math.max(0, curH - MIN_ALT_M)));
+    } else {
+      viewer.camera.zoomOut(Math.min(curH * 0.65, MAX_ALT_M - curH));
+    }
   };
 
   return (
@@ -1731,12 +1691,12 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             max={100}
             step={0.5}
             value={zoomSlider}
-            onPointerDown={captureSliderAnchor}
-            onPointerUp={releaseSliderAnchor}
-            onPointerCancel={releaseSliderAnchor}
-            onTouchStart={captureSliderAnchor}
-            onTouchEnd={releaseSliderAnchor}
-            onMouseLeave={releaseSliderAnchor}
+            onPointerDown={() => {
+              isDraggingZoomRef.current = true;
+            }}
+            onTouchStart={() => {
+              isDraggingZoomRef.current = true;
+            }}
             onChange={(e) => applyZoomAltitude(Number(e.target.value))}
             aria-label="Vertical map zoom slider"
             className="cesium-zoom-slider"
