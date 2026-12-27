@@ -219,6 +219,23 @@ class LocationDatabase:
             conn.commit()
         return {"device_id": device_id, "requested_at": ts, "status": status}
 
+    def upsert_device(self, device_id: str, name: Optional[str] = None, status: str = "online") -> None:
+        return None
+
+    def list_devices_with_latest_location(self, stale_after_sec: int = 300) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT DISTINCT device_id FROM device_locations ORDER BY device_id").fetchall()
+        return [
+            {
+                "device_id": r["device_id"],
+                "name": f"WaveGuard ({r['device_id']})",
+                "status": "online",
+                "last_seen": None,
+                "location": self.get_latest_valid_location(r["device_id"], stale_after_sec=stale_after_sec),
+            }
+            for r in rows
+        ]
+
     @staticmethod
     def _row_to_public_dict(row: sqlite3.Row, stale_after_sec: int = 300) -> Dict[str, Any]:
         ts_str = row["timestamp"]

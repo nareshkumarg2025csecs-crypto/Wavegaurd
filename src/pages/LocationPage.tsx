@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   Clock,
   Crosshair,
+  Globe,
   History,
   MapPin,
   Radio,
   RefreshCw,
   ShieldAlert,
+  Usb,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -17,7 +19,7 @@ import { cn, formatDateTime, formatRelativeTime } from '../lib/utils';
 
 const API_BASE =
   (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
-  'http://localhost:8000';
+  'http://localhost:8008';
 
 export interface DeviceLocationRecord {
   id: number;
@@ -63,6 +65,123 @@ export const LocationPage: React.FC = () => {
   const [backendReachable, setBackendReachable] = useState<boolean | null>(null);
   const [statusMessage, setStatusMessage] = useState('LOCATION UNAVAILABLE — INSUFFICIENT WI-FI DATA');
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  // USB Serial ESP32 connection + Manual Reference pin state
+  const [usbStatus, setUsbStatus] = useState<'idle' | 'connected' | 'unsupported' | 'error'>('idle');
+  const [usbLog, setUsbLog] = useState<string>('');
+  const [detectedEspId, setDetectedEspId] = useState<string>(selectedDeviceId);
+  const [manualLat, setManualLat] = useState<string>('');
+  const [manualLng, setManualLng] = useState<string>('');
+  const [savingManual, setSavingManual] = useState(false);
+
+  const handleConnectUsb = async () => {
+    const nav = navigator as Navigator & {
+      serial?: {
+        requestPort: () => Promise<{
+          open: (opts: { baudRate: number }) => Promise<void>;
+          readable: ReadableStream<Uint8Array> | null;
+        }>;
+      };
+    };
+    if (!nav.serial) {
+      setUsbStatus('unsupported');
+      setActionFeedback('Web Serial API requires Chrome or Edge over localhost/HTTPS.');
+      return;
+    }
+    try {
+      const port = await nav.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      setUsbStatus('connected');
+      setActionFeedback('USB ESP32 connected at 115200 baud. Waiting for Chip ID...');
+      if (!port.readable) return;
+      const reader = port.readable.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      // Read asynchronously without blocking UI
+      (async () => {
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop() ?? '';
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed) continue;
+              setUsbLog(trimmed.slice(0, 140));
+              if (trimmed.startsWith('{') && trimmed.includes('esp32_id')) {
+                try {
+                  const parsed = JSON.parse(trimmed);
+                  if (parsed.esp32_id) {
+                    setDetectedEspId(String(parsed.esp32_id));
+                    setActionFeedback(`Detected ESP32 Hardware ID: ${parsed.esp32_id}`);
+                  }
+                } catch {
+                  // Ignore partial JSON line
+                }
+              }
+            }
+          }
+        } catch {
+          setUsbStatus('idle');
+        }
+      })();
+    } catch {
+      setUsbStatus('error');
+      setActionFeedback('USB port selection canceled or failed to open.');
+    }
+  };
+
+  const handleUseBrowserGeo = () => {
+    if (!navigator.geolocation) {
+      setActionFeedback('Browser geolocation not available.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setManualLat(pos.coords.latitude.toFixed(6));
+        setManualLng(pos.coords.longitude.toFixed(6));
+        setActionFeedback('Filled current browser coordinates (save to record as MANUAL_REFERENCE in MySQL).');
+      },
+      () => setActionFeedback('Browser location permission denied or unavailable.')
+    );
+  };
+
+  const handleSaveManualPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const lat = Number(manualLat);
+    const lng = Number(manualLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setActionFeedback('Enter valid latitude (-90..90) and longitude (-180..180).');
+      return;
+    }
+    setSavingManual(true);
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/device/location/manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          device_id: detectedEspId.trim() || selectedDeviceId,
+          latitude: lat,
+          longitude: lng,
+          accuracy_m: 15,
+          note: 'Saved from Device Location page via USB ESP32 registration (MANUAL_REFERENCE).',
+        }),
+      });
+      const json = await resp.json();
+      if (resp.ok && json.ok) {
+        setActionFeedback(`Saved ${detectedEspId} to MySQL! Click "Open in 3D World" to view on the globe.`);
+        fetchLocationData();
+      } else {
+        setActionFeedback(json.detail || 'Could not save manual coordinate to MySQL.');
+      }
+    } catch {
+      setActionFeedback(`Cannot reach MySQL API at ${API_BASE}.`);
+    } finally {
+      setSavingManual(false);
+    }
+  };
 
   const fetchLocationData = useCallback(async () => {
     setLoading(true);
@@ -200,6 +319,26 @@ export const LocationPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleConnectUsb}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all',
+              usbStatus === 'connected'
+                ? 'bg-success-light text-success border-success/45'
+                : 'bg-ocean-indigo/20 text-ocean-indigo border-ocean-indigo/40 hover:bg-ocean-indigo/30'
+            )}
+          >
+            <Usb size={14} />
+            {usbStatus === 'connected' ? 'USB Connected' : 'Connect ESP32 (USB)'}
+          </button>
+          <a
+            href={`/globe.html?device=${encodeURIComponent(detectedEspId || selectedDeviceId)}&api=${encodeURIComponent(API_BASE)}`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-success/40 bg-success-light px-3.5 py-2 text-xs font-bold text-success hover:bg-success/25 transition-all"
+          >
+            <Globe size={14} />
+            Open in 3D World
+          </a>
+          <button
+            type="button"
             onClick={handleLocateDevice}
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-[#030A14] hover:bg-primary-hover transition-all shadow-glow"
           >
@@ -249,6 +388,79 @@ export const LocationPage: React.FC = () => {
           {actionFeedback}
         </div>
       )}
+
+      {/* USB ESP32 Hardware ID Registration & Save to MySQL */}
+      <Card
+        title="USB ESP32 Registration & 3D World Pin"
+        subtitle="Connect your ESP32 via USB cable (Chrome/Edge Web Serial), read its unique Chip ID, save its coordinate to MySQL as MANUAL_REFERENCE, and launch the 3D Global Earth."
+        action={
+          <button
+            type="button"
+            onClick={handleUseBrowserGeo}
+            className="rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-primary hover:border-primary/40"
+          >
+            Use My Browser Location
+          </button>
+        }
+      >
+        <form onSubmit={handleSaveManualPin} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="md:col-span-4">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+              ESP32 Hardware / Device ID
+            </label>
+            <input
+              type="text"
+              required
+              value={detectedEspId}
+              onChange={(e) => setDetectedEspId(e.target.value)}
+              placeholder="e.g. ESP32_A1B2C3D4"
+              className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs font-semibold text-heading focus:border-primary focus:outline-none"
+            />
+          </div>
+          <div className="md:col-span-3">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+              Latitude
+            </label>
+            <input
+              type="number"
+              step="any"
+              required
+              value={manualLat}
+              onChange={(e) => setManualLat(e.target.value)}
+              placeholder="13.0827"
+              className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs font-semibold text-heading tabular-nums focus:border-primary focus:outline-none"
+            />
+          </div>
+          <div className="md:col-span-3">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+              Longitude
+            </label>
+            <input
+              type="number"
+              step="any"
+              required
+              value={manualLng}
+              onChange={(e) => setManualLng(e.target.value)}
+              placeholder="80.2707"
+              className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs font-semibold text-heading tabular-nums focus:border-primary focus:outline-none"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <button
+              type="submit"
+              disabled={savingManual}
+              className="w-full rounded-xl bg-primary py-2 text-xs font-bold text-[#030A14] hover:bg-primary-hover disabled:opacity-50"
+            >
+              {savingManual ? 'Saving...' : 'Save to MySQL'}
+            </button>
+          </div>
+        </form>
+        {usbLog && (
+          <p className="mt-2.5 text-[11px] font-mono text-primary bg-surface-2 border border-border rounded-lg px-3 py-1.5 truncate">
+            USB Serial: {usbLog}
+          </p>
+        )}
+      </Card>
 
       {/* Main Map + Telemetry Metadata */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

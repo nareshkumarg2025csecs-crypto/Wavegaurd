@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAVEGUARD // 3D Global ESP32 Locator</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #030812; color: #F8FAFC; font-family: 'Inter', sans-serif; overflow: hidden; }
+    .glass { background: rgba(7, 17, 31, 0.86); backdrop-filter: blur(16px); border: 1px solid rgba(56, 189, 248, 0.25); box-shadow: 0 14px 36px -12px rgba(0,0,0,0.88); }
+    .globe-pin {
+      position: absolute; transform: translate(-50%, -135%);
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 8px; border-radius: 999px;
+      background: rgba(3, 8, 18, 0.92); border: 1px solid rgba(0, 229, 255, 0.55);
+      color: #fff; font: 700 10px 'JetBrains Mono', monospace;
+      cursor: pointer; pointer-events: auto; white-space: nowrap;
+      box-shadow: 0 0 14px rgba(0, 229, 255, 0.35);
+    }
+    .globe-pin .dot { width: 7px; height: 7px; border-radius: 999px; }
+    .globe-pin.active-pin { border-color: #2DD4BF; background: rgba(4, 24, 38, 0.98); transform: translate(-50%, -135%) scale(1.1); }
+    input[type="range"].v-slider {
+      -webkit-appearance: none; appearance: none; width: 108px; height: 4px; border-radius: 999px;
+      background: rgba(30,41,59,0.9); border: 1px solid rgba(56,189,248,0.3);
+      transform: rotate(90deg); transform-origin: center; cursor: pointer;
+    }
+    input[type="range"].v-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px; border-radius: 3px; background: #00E5FF; border: 2px solid #030812;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+  <header class="shrink-0 bg-[#030812]/95 border-b border-sky-400/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-40">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/45 flex items-center justify-center text-cyan-300 font-bold text-xs">3D</div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-sm tracking-wider text-white">WAVEGUARD GLOBAL 3D WORLD</span>
+          <span id="api-status" class="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-slate-800 text-slate-300 border border-slate-700">CHECKING API...</span>
+        </div>
+        <div class="text-[10px] font-mono text-slate-400">Live MySQL ESP32 Device Locations • Drag to Orbit • Click Any Pin</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 text-[10px] font-mono">
+      <button id="btn-autorot" class="px-2.5 py-1 rounded-md bg-slate-900 border border-sky-400/30 text-cyan-300 font-semibold">ORBIT: ON</button>
+      <button id="btn-refresh" class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-slate-200 hover:border-cyan-400/40">Refresh</button>
+      <a href="/digital-twin.html" class="hidden sm:inline-block px-2 py-1 rounded-md bg-slate-900 border border-slate-700 text-cyan-300">Digital Twin</a>
+      <a href="/explorer.html" class="hidden sm:inline-block px-2 py-1 rounded-md bg-slate-900 border border-slate-700 text-slate-200">Explorer</a>
+      <button onclick="if (window.history.length > 1 && document.referrer && document.referrer.startsWith(window.location.origin)) { window.history.back(); } else { window.location.href = '/location'; }" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold">← Exit</button>
+    </div>
+  </header>
+
+  <main id="globe-viewport" class="flex-1 relative overflow-hidden">
+    <canvas id="globe-canvas" class="block w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+    <div id="globe-pin-layer" class="pointer-events-none absolute inset-0 z-10 overflow-hidden"></div>
+
+    <!-- Empty State Banner -->
+    <div id="empty-banner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-20 glass rounded-xl px-4 py-2 text-xs font-mono text-amber-200 border-amber-400/45 text-center">
+      No ESP32 coordinates saved in MySQL yet — connect via USB or upload a Wi-Fi scan on <strong>Device Location</strong>.
+    </div>
+
+    <!-- Left Registered ESP32 Devices List -->
+    <aside class="absolute top-3 left-3 z-20 glass rounded-2xl p-3 w-[250px] max-h-[75vh] overflow-y-auto space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-cyan-300">ESP32 Devices</span>
+        <span id="device-count-badge" class="text-[9px] font-mono text-slate-400">0</span>
+      </div>
+      <div id="device-list" class="space-y-1.5"></div>
+    </aside>
+
+    <!-- Selected Device Card -->
+    <aside id="selected-card" class="hidden absolute top-3 right-[62px] z-20 glass rounded-2xl p-3.5 w-[275px] space-y-2 text-xs">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[9px] font-mono text-cyan-300 uppercase">Selected ESP32 ID</span>
+          <h2 id="sel-id" class="font-mono font-bold text-sm text-white">—</h2>
+          <p id="sel-name" class="text-[10px] text-slate-400">—</p>
+        </div>
+        <button id="btn-close-card" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="space-y-1 font-mono text-[10px] border-t border-slate-800 pt-2">
+        <div class="flex justify-between"><span class="text-slate-400">Lat / Lng</span><span id="sel-coords" class="text-white font-bold tabular-nums">—</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Accuracy</span><span id="sel-acc" class="text-cyan-300">—</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Source</span><span id="sel-src" class="text-teal-300 font-bold">—</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Quality</span><span id="sel-conf" class="text-slate-200">—</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Updated</span><span id="sel-time" class="text-slate-300">—</span></div>
+      </div>
+      <p id="sel-note" class="text-[10px] text-slate-400 leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-1.5 pt-1 font-mono text-[10px]">
+        <a href="/digital-twin.html" class="py-1.5 text-center rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold hover:bg-cyan-500/30">Open 3D Twin</a>
+        <a href="/explorer.html" class="py-1.5 text-center rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:border-cyan-400/40">3D Explorer</a>
+      </div>
+    </aside>
+
+    <!-- Vertical Zoom Bar -->
+    <div class="absolute bottom-6 right-3 z-20 glass rounded-xl py-2 px-1.5 flex flex-col items-center gap-1.5 font-mono w-[42px]">
+      <button id="btn-zoom-in" class="w-7 h-7 rounded-lg bg-slate-950 border border-sky-400/35 text-cyan-300 font-bold text-base flex items-center justify-center">+</button>
+      <div class="h-[112px] w-7 flex items-center justify-center my-0.5">
+        <input id="slider-zoom" type="range" min="6.4" max="26" step="0.2" value="13.8" class="v-slider" aria-label="Zoom globe" />
+      </div>
+      <span id="zoom-pct-label" class="text-[9px] text-cyan-200 tabular-nums">100%</span>
+      <button id="btn-zoom-out" class="w-7 h-7 rounded-lg bg-slate-950 border border-sky-400/35 text-cyan-300 font-bold text-base flex items-center justify-center">−</button>
+      <button id="btn-zoom-reset" class="w-7 h-6 rounded-md bg-slate-950 border border-slate-700 text-[10px] text-slate-300 flex items-center justify-center">↺</button>
+    </div>
+  </main>
+
+  <script src="./globe/globe.js"></script>
+</body>
+</html>

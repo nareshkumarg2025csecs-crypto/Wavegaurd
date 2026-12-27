@@ -8,10 +8,20 @@ from collections import defaultdict, deque
 from typing import Deque, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
 
 from .location_models import LocationDatabase
 from .wifi_geolocation_service import WifiGeolocationService, detect_implausible_jump
-from .wifi_scanner_data import WifiScanRequest, filter_and_sort_access_points
+from .wifi_scanner_data import DEVICE_ID_REGEX, WifiScanRequest, filter_and_sort_access_points
+
+
+class ManualLocationRequest(BaseModel):
+    device_id: str = Field(..., min_length=3, max_length=64)
+    label: Optional[str] = Field(default=None, max_length=140)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    accuracy_m: float = Field(default=15.0, ge=1.0, le=50000.0)
+    note: Optional[str] = Field(default="USB-connected reference coordinate", max_length=280)
 
 router = APIRouter(prefix="/api/v1", tags=["Wi-Fi Positioning"])
 
@@ -174,3 +184,40 @@ async def request_manual_locate(
         "message": "Locate request queued. ESP32 will upload on its next Wi-Fi scan cycle.",
         "request": req,
     }
+
+
+@router.get("/devices/locations")
+async def list_all_device_locations(
+    stale_after_sec: int = Query(default=300, ge=30, le=86400),
+    db=Depends(get_db),
+) -> dict:
+    devices = db.list_devices_with_latest_location(stale_after_sec=stale_after_sec)
+    return {
+        "ok": True,
+        "count": len(devices),
+        "devices": devices,
+    }
+
+
+@router.post("/device/location/manual")
+async def register_manual_usb_location(
+    payload: ManualLocationRequest,
+    db=Depends(get_db),
+) -> dict:
+    dev_id = payload.device_id.strip()
+    if not DEVICE_ID_REGEX.match(dev_id):
+        raise HTTPException(status_code=400, detail="device_id must contain only letters, digits, '_' or '-'")
+    if hasattr(db, "upsert_device"):
+        db.upsert_device(dev_id, name=payload.label or f"WaveGuard ESP32 ({dev_id})", status="online")
+    record = db.insert_location(
+        device_id=dev_id,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        accuracy_m=payload.accuracy_m,
+        source="MANUAL_REFERENCE",
+        ap_count=0,
+        confidence="MEDIUM_CONFIDENCE",
+        status="OK",
+        diagnostic_message=payload.note or "USB-connected manual reference coordinate (not GPS/Wi-Fi fix).",
+    )
+    return {"ok": True, "location": record}

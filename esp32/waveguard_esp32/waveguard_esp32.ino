@@ -31,9 +31,17 @@ const char* DEVICE_API_KEY = "YOUR_CHOSEN_DEVICE_API_KEY";
 const char* DEVICE_ID = "WAVEGUARD_001";
 
 // 3. FastAPI Wi-Fi Positioning Endpoint (HTTPS in production!)
-// Example local dev: "http://192.168.1.50:8000/api/v1/device/location/wifi-scan"
-const char* WIFI_LOCATION_URL = "https://YOUR_BACKEND_DOMAIN/api/v1/device/location/wifi-scan";
+// Example local dev: "http://192.168.1.50:8008/api/v1/device/location/wifi-scan"
+const char* WIFI_LOCATION_URL = "http://192.168.1.50:8008/api/v1/device/location/wifi-scan";
 const unsigned long LOCATION_SCAN_INTERVAL_MS = 120000UL; // Every 2 minutes
+
+// Prints unique ESP32 hardware eFuse Chip ID over USB Serial for Web Serial detection
+String getEsp32ChipId() {
+  uint64_t chip = ESP.getEfuseMac();
+  char buf[20];
+  snprintf(buf, sizeof(buf), "ESP32_%04X%08X", (uint16_t)(chip >> 32), (uint32_t)chip);
+  return String(buf);
+}
 
 // 4. Ultrasonic Pins (HC-SR04) & Tank Baseline Distance
 const int TRIG_PIN = 5;
@@ -114,6 +122,14 @@ void loop() {
 
   // Non-blocking async Wi-Fi BSSID scan & upload (independent of 1 Hz sensor loop)
   wifiLocator.update(now, wifiOk);
+
+  // Emit unique ESP32 hardware ID over USB Serial (detected automatically by Location page!)
+  static unsigned long lastUsbIdMs = 0;
+  if (now - lastUsbIdMs >= 3000UL) {
+    lastUsbIdMs = now;
+    Serial.printf("{\"type\":\"usb_id\",\"device_id\":\"%s\",\"esp32_id\":\"%s\",\"wifi\":%s}\n",
+                  DEVICE_ID, getEsp32ChipId().c_str(), wifiOk ? "true" : "false");
+  }
 
   if (now - lastSendMs < 1000) return; // 1 Hz telemetry sampling
   lastSendMs = now;

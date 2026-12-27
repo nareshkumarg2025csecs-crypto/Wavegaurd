@@ -323,6 +323,39 @@ class MySQLDatabase:
             conn.commit()
         return {"device_id": device_id, "requested_at": ts, "status": status}
 
+    def upsert_device(self, device_id: str, name: Optional[str] = None, status: str = "online") -> None:
+        dev_name = (name or f"WaveGuard ESP32 ({device_id})").strip()[:160]
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO devices (id, name, status, last_seen)
+                    VALUES (%s, %s, %s, NOW())
+                    ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), last_seen = NOW()
+                    """,
+                    (device_id, dev_name, status),
+                )
+            conn.commit()
+
+    def list_devices_with_latest_location(self, stale_after_sec: int = 300) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, name, status, last_seen FROM devices ORDER BY id")
+                devs = cur.fetchall()
+        out: List[Dict[str, Any]] = []
+        for d in devs:
+            latest = self.get_latest_valid_location(d["id"], stale_after_sec=stale_after_sec)
+            out.append(
+                {
+                    "device_id": d["id"],
+                    "name": d["name"],
+                    "status": d["status"],
+                    "last_seen": d["last_seen"].isoformat() if d.get("last_seen") else None,
+                    "location": latest,
+                }
+            )
+        return out
+
     @staticmethod
     def _row_to_public_dict(row: Dict[str, Any], stale_after_sec: int = 300) -> Dict[str, Any]:
         ts_str = row["timestamp"]

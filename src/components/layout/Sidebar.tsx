@@ -5,6 +5,7 @@ import {
   Box,
   ChartNoAxesCombined,
   Compass,
+  Globe,
   History,
   Info,
   LayoutDashboard,
@@ -105,6 +106,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             </NavLink>
           );
         })}
+
+        <a
+          href="/globe.html"
+          onClick={onCloseMobile}
+          className="group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-heading bg-surface-2 hover:bg-primary-light/50 transition-colors mt-1.5 border border-border hover:border-primary/35"
+        >
+          <span className="flex items-center gap-3">
+            <Globe size={20} strokeWidth={1.8} className="text-success" />
+            <span>3D World Globe</span>
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-success-light text-success">
+            GEO
+          </span>
+        </a>
 
         <a
           href="/digital-twin.html"

@@ -19,7 +19,7 @@ const DEMO_SESSION_KEY = 'waveguard_demo_user';
 const MYSQL_TOKEN_KEY = 'waveguard_mysql_token';
 const AUTH_API_BASE =
   (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
-  'http://localhost:8000';
+  'http://localhost:8008';
 
 const DEMO_USER: UserProfile = {
   id: '00000000-0000-0000-0000-000000000001',
