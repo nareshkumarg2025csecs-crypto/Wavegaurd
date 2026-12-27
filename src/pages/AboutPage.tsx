@@ -40,16 +40,23 @@ export const AboutPage: React.FC = () => {
         </p>
       </div>
 
-      <Card>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+      {/* Hero Rippling Ocean Frosted Banner */}
+      <div className="group liquid-glass rounded-2xl relative overflow-hidden p-6 md:p-7 border-primary/30">
+        <img
+          src="/images/wave-banner-bg.jpg"
+          alt="Dark rippling ocean surface"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-65 group-hover:scale-105 transition-all duration-700"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#030812]/95 via-[#030812]/72 to-[#030812]/55" />
+        <div className="relative z-[1] flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <span className="inline-flex items-center rounded-full bg-primary-light text-primary px-3 py-1 text-xs font-semibold">
+            <span className="inline-flex items-center rounded-full bg-primary/20 border border-primary/40 text-primary px-3 py-1 text-xs font-semibold">
               Monitor • Protect • Sustain
             </span>
-            <h2 className="font-heading text-xl font-bold text-heading">
+            <h2 className="font-heading text-xl font-bold text-white">
               Project Overview
             </h2>
-            <p className="text-sm text-body leading-relaxed">
+            <p className="text-sm text-slate-200 leading-relaxed">
               WaveGuard is a laboratory monitoring and protection platform built for a tank-scale
               point-absorber Wave Energy Converter (WEC). A floating buoy drives a DC motor
               generator while an ESP32 continuously samples hydrodynamic motion and electrical
@@ -57,7 +64,7 @@ export const AboutPage: React.FC = () => {
               conditions.
             </p>
           </div>
-          <div className="rounded-2xl bg-bg border border-border p-4 min-w-[240px] space-y-2 text-xs">
+          <div className="rounded-2xl bg-[#07111F]/88 backdrop-blur-md border border-border p-4 min-w-[240px] space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-muted">Active Device</span>
               <span className="font-semibold text-heading">{selectedDeviceId}</span>
@@ -76,7 +83,7 @@ export const AboutPage: React.FC = () => {
             </div>
           </div>
         </div>
-      </Card>
+      </div>
 
       {/* System Architecture */}
       <Card

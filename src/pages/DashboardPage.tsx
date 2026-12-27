@@ -828,9 +828,9 @@ export const DashboardPage: React.FC = () => {
           className="group liquid-glass liquid-glass-tilt rounded-2xl h-[168px] p-5 flex flex-col justify-between relative overflow-hidden border-ocean-royal/35"
         >
           <img
-            src="/images/explorer-preview.jpg"
-            alt="WaveGuard night aurora ocean sonar explorer"
-            className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-65 group-hover:opacity-85 group-hover:scale-105 transition-all duration-700"
+            src="/images/sensor-cutaway-preview.jpg"
+            alt="WaveGuard futuristic cross-section sensor architecture cutaway"
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-90 group-hover:scale-105 transition-all duration-700"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#030812]/95 via-[#030812]/60 to-transparent" />
           <div className="relative z-[1] flex items-center justify-between">

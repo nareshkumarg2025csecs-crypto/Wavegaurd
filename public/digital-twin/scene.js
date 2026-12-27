@@ -930,52 +930,75 @@
     islandGroup.name = 'Scenic_Island';
     islandGroup.position.set(16, -0.4, -38);
 
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92, metalness: 0.06 });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.85, metalness: 0.02 });
+    // Sculpted solid coastal island mesh (smooth organic hill rising naturally from below waterline!)
+    const islGeo = new THREE.PlaneGeometry(42, 26, 28, 18);
+    islGeo.rotateX(-Math.PI / 2);
+    const ip = islGeo.attributes.position;
+    const iColors = new Float32Array(ip.count * 3);
+    for (let i = 0; i < ip.count; i++) {
+      const ix = ip.getX(i);
+      const iz = ip.getZ(i);
+      // Main peak around (1.5, 0) + smaller secondary ridge around (-10, 2)
+      const d1 = Math.hypot((ix - 1.5) * 0.85, iz * 1.15);
+      const d2 = Math.hypot((ix + 10.5) * 0.95, (iz - 2.0) * 1.1);
+      const h1 = Math.max(0, 7.6 * Math.exp(-(d1 * d1) / 56));
+      const h2 = Math.max(0, 4.4 * Math.exp(-(d2 * d2) / 28));
+      const ridge = (Math.sin(ix * 0.45) * Math.cos(iz * 0.55) * 0.45) * Math.min(1, (h1 + h2) / 3);
+      const y = -1.6 + Math.max(h1, h2 * 0.96) + ridge;
+      ip.setY(i, y);
 
-    // Sculpted main rocky cliff mass + mossy summit
-    const mainCliff = new THREE.Mesh(new THREE.ConeGeometry(13.5, 9.2, 9), rockMat);
-    mainCliff.scale.set(1.45, 0.95, 0.85);
-    mainCliff.position.set(0, 2.2, 0);
-    islandGroup.add(mainCliff);
+      // Blend sandy shore -> slate cliff -> lush emerald summit (no floating cap!)
+      if (y < 0.75) {
+        iColors[i * 3] = 0.58; iColors[i * 3 + 1] = 0.52; iColors[i * 3 + 2] = 0.42; // Wet sand/shore
+      } else if (y < 3.1) {
+        iColors[i * 3] = 0.16; iColors[i * 3 + 1] = 0.22; iColors[i * 3 + 2] = 0.29; // Dark rocky cliff
+      } else {
+        iColors[i * 3] = 0.08; iColors[i * 3 + 1] = 0.38; iColors[i * 3 + 2] = 0.26; // Lush mossy hilltop
+      }
+    }
+    islGeo.setAttribute('color', new THREE.BufferAttribute(iColors, 3));
+    islGeo.computeVertexNormals();
+    const islandTerrain = new THREE.Mesh(
+      islGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.04, side: THREE.DoubleSide })
+    );
+    islandGroup.add(islandTerrain);
 
-    const summit = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 10.6, 2.6, 9), grassMat);
-    summit.scale.set(1.35, 1, 0.78);
-    summit.position.set(-0.5, 5.2, 0);
-    islandGroup.add(summit);
+    // Helper returning exact island terrain height at local (ix, iz) so lighthouse & trees sit firmly planted!
+    const getIslY = (ix, iz) => {
+      const d1 = Math.hypot((ix - 1.5) * 0.85, iz * 1.15);
+      const d2 = Math.hypot((ix + 10.5) * 0.95, (iz - 2.0) * 1.1);
+      const h1 = Math.max(0, 7.6 * Math.exp(-(d1 * d1) / 56));
+      const h2 = Math.max(0, 4.4 * Math.exp(-(d2 * d2) / 28));
+      return -1.6 + Math.max(h1, h2 * 0.96);
+    };
 
-    // Companion flank ridge / rocky islet
-    const islet = new THREE.Mesh(new THREE.ConeGeometry(7.2, 4.6, 8), rockMat);
-    islet.scale.set(1.2, 0.9, 0.8);
-    islet.position.set(-15.5, 1.1, 4.5);
-    islandGroup.add(islet);
-
-    // White & red striped coastal lighthouse tower (inspired by Theme 2!)
+    // White & red striped coastal lighthouse tower seated firmly inside the summit!
     const lh = new THREE.Group();
-    lh.position.set(2.2, 6.2, 0.5);
+    lh.position.set(1.8, getIslY(1.8, 0.0) - 0.6, 0.0);
     const towerW = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.95, 5.2, 12),
+      new THREE.CylinderGeometry(0.55, 0.98, 5.4, 12),
       new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 })
     );
-    towerW.position.y = 2.6;
+    towerW.position.y = 2.7;
     lh.add(towerW);
     const stripeR = new THREE.Mesh(
       new THREE.CylinderGeometry(0.68, 0.82, 1.25, 12),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 })
     );
-    stripeR.position.y = 2.5;
+    stripeR.position.y = 2.6;
     lh.add(stripeR);
     const lanternCap = new THREE.Mesh(
       new THREE.ConeGeometry(0.7, 0.9, 10),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
     );
-    lanternCap.position.y = 5.95;
+    lanternCap.position.y = 6.05;
     lh.add(lanternCap);
     const beaconBulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.42, 12, 12),
       new THREE.MeshBasicMaterial({ color: 0xfef08a })
     );
-    beaconBulb.position.y = 5.35;
+    beaconBulb.position.y = 5.45;
     lh.add(beaconBulb);
 
     // Rotating volumetric amber beacon light beam!
@@ -991,18 +1014,19 @@
     beamGeo.rotateZ(Math.PI / 2);
     beamGeo.translate(9.5, 0, 0);
     lighthouseBeamMesh = new THREE.Mesh(beamGeo, beamMat);
-    lighthouseBeamMesh.position.y = 5.35;
+    lighthouseBeamMesh.position.y = 5.45;
     lh.add(lighthouseBeamMesh);
     islandGroup.add(lh);
 
-    // Stylized coastal pine/palm trees on the island ridge
+    // Coastal pine/palm trees planted squarely onto terrain height!
     const treeMat = new THREE.MeshStandardMaterial({ color: 0x115e59, roughness: 0.8 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
-    [[-4.8, 6.2, 0.8], [-2.8, 6.5, -1.2], [-6.5, 5.5, 1.5], [5.8, 5.2, 1.0], [7.2, 4.4, -0.6]].forEach(([tx, ty, tz]) => {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.4, 6), trunkMat);
-      tr.position.set(tx, ty + 0.4, tz);
+    [[-2.2, 1.2], [-0.4, -1.8], [4.8, 1.1], [6.2, -1.2], [-9.2, 2.2], [-11.5, 1.4]].forEach(([tx, tz]) => {
+      const ty = getIslY(tx, tz) - 0.35;
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 6), trunkMat);
+      tr.position.set(tx, ty + 0.5, tz);
       islandGroup.add(tr);
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 7), treeMat);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.3, 7), treeMat);
       crown.position.set(tx, ty + 2.0, tz);
       islandGroup.add(crown);
     });

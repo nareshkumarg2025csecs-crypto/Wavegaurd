@@ -425,25 +425,54 @@
     bubblesPoints = new THREE.Points(bGeo, new THREE.PointsMaterial({ map: makeGlowTex('rgba(200,245,255,0.85)', 'rgba(56,189,248,0)'), size: 0.14, transparent: true, opacity: 0.52, depthWrite: false, blending: THREE.AdditiveBlending }));
     gOcean.add(bubblesPoints);
 
-    // Scenic distant lighthouse island in the ocean background
+    // Scenic distant lighthouse island (solid continuous terrain rising from ocean floor!)
     const island = new THREE.Group();
     island.position.set(16, -0.4, -38);
-    const rockM = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
-    const grassM = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.85 });
-    const cliff = new THREE.Mesh(new THREE.ConeGeometry(13, 9, 9), rockM);
-    cliff.scale.set(1.45, 0.95, 0.85); cliff.position.y = 2.2; island.add(cliff);
-    const topG = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 10.2, 2.4, 9), grassM);
-    topG.scale.set(1.35, 1, 0.78); topG.position.set(-0.5, 5.1, 0); island.add(topG);
-    const islet2 = new THREE.Mesh(new THREE.ConeGeometry(7, 4.4, 8), rockM);
-    islet2.scale.set(1.2, 0.9, 0.8); islet2.position.set(-15, 1.0, 4.5); island.add(islet2);
-    const twr = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 5.0, 12), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 }));
-    twr.position.set(2.2, 8.6, 0.5); island.add(twr);
+    const islGeo = new THREE.PlaneGeometry(42, 26, 26, 16);
+    islGeo.rotateX(-Math.PI / 2);
+    const ip = islGeo.attributes.position;
+    const iColors = new Float32Array(ip.count * 3);
+    for (let i = 0; i < ip.count; i++) {
+      const ix = ip.getX(i), iz = ip.getZ(i);
+      const d1 = Math.hypot((ix - 1.5) * 0.85, iz * 1.15);
+      const d2 = Math.hypot((ix + 10.5) * 0.95, (iz - 2.0) * 1.1);
+      const h1 = Math.max(0, 7.6 * Math.exp(-(d1 * d1) / 56));
+      const h2 = Math.max(0, 4.4 * Math.exp(-(d2 * d2) / 28));
+      const ridge = (Math.sin(ix * 0.45) * Math.cos(iz * 0.55) * 0.42) * Math.min(1, (h1 + h2) / 3);
+      const y = -1.6 + Math.max(h1, h2 * 0.96) + ridge;
+      ip.setY(i, y);
+      if (y < 0.75) { iColors[i * 3] = 0.58; iColors[i * 3 + 1] = 0.52; iColors[i * 3 + 2] = 0.42; }
+      else if (y < 3.1) { iColors[i * 3] = 0.16; iColors[i * 3 + 1] = 0.22; iColors[i * 3 + 2] = 0.29; }
+      else { iColors[i * 3] = 0.08; iColors[i * 3 + 1] = 0.38; iColors[i * 3 + 2] = 0.26; }
+    }
+    islGeo.setAttribute('color', new THREE.BufferAttribute(iColors, 3));
+    islGeo.computeVertexNormals();
+    island.add(new THREE.Mesh(islGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide })));
+
+    const getIslY = (ix, iz) => {
+      const d1 = Math.hypot((ix - 1.5) * 0.85, iz * 1.15);
+      const d2 = Math.hypot((ix + 10.5) * 0.95, (iz - 2.0) * 1.1);
+      return -1.6 + Math.max(7.6 * Math.exp(-(d1 * d1) / 56), 4.4 * Math.exp(-(d2 * d2) / 28) * 0.96);
+    };
+
+    const lhY = getIslY(1.8, 0) - 0.5;
+    const twr = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.98, 5.4, 12), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 }));
+    twr.position.set(1.8, lhY + 2.7, 0); island.add(twr);
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 1.2, 12), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
+    stripe.position.set(1.8, lhY + 2.6, 0); island.add(stripe);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-    bulb.position.set(2.2, 11.4, 0.5); island.add(bulb);
+    bulb.position.set(1.8, lhY + 5.5, 0); island.add(bulb);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.9, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    cap.position.set(1.8, lhY + 6.1, 0); island.add(cap);
+
     const tMat = new THREE.MeshStandardMaterial({ color: 0x115e59, roughness: 0.8 });
-    [[-4.8, 6.4, 0.8], [-2.8, 6.6, -1.0], [5.8, 5.4, 0.9]].forEach(([tx, ty, tz]) => {
-      const tr = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 7), tMat);
-      tr.position.set(tx, ty + 1.5, tz); island.add(tr);
+    const trMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+    [[-2.2, 1.2], [-0.4, -1.8], [4.8, 1.1], [6.2, -1.2], [-9.2, 2.2]].forEach(([tx, tz]) => {
+      const ty = getIslY(tx, tz) - 0.35;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 6), trMat);
+      trunk.position.set(tx, ty + 0.5, tz); island.add(trunk);
+      const tr = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.3, 7), tMat);
+      tr.position.set(tx, ty + 2.0, tz); island.add(tr);
     });
     gOcean.add(island);
 

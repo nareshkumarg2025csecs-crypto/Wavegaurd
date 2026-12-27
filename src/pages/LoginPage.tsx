@@ -35,10 +35,18 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-surface border border-border shadow-soft p-8">
+    <div className="min-h-screen bg-bg flex items-center justify-center p-4 relative overflow-hidden">
+      {/* Rippling dark-ocean frosted backdrop */}
+      <img
+        src="/images/wave-banner-bg.jpg"
+        alt=""
+        className="pointer-events-none fixed inset-0 w-full h-full object-cover opacity-55 scale-105"
+      />
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,229,255,0.08),rgba(3,8,18,0.82)_65%,rgba(3,8,18,0.96)_100%)]" />
+
+      <div className="relative z-10 w-full max-w-md liquid-glass rounded-2xl p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-primary flex items-center justify-center text-white shadow-sm">
+          <div className="h-11 w-11 rounded-xl bg-primary/15 border border-primary/45 flex items-center justify-center text-primary shadow-glow">
             <Waves size={24} strokeWidth={1.8} />
           </div>
           <div>
@@ -111,7 +119,7 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60 transition-colors"
+            className="w-full rounded-xl bg-primary py-2.5 text-sm font-bold text-[#030A14] hover:bg-primary-hover disabled:opacity-60 transition-colors shadow-glow"
           >
             {submitting ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In'}
           </button>
@@ -122,7 +130,7 @@ export const LoginPage: React.FC = () => {
             <button
               type="button"
               onClick={signInDemo}
-              className="w-full rounded-xl border border-border bg-bg py-2.5 text-xs font-semibold text-heading hover:bg-slate-100 transition-colors"
+              className="w-full rounded-xl border border-border bg-surface-2 py-2.5 text-xs font-semibold text-heading hover:bg-primary-light hover:border-primary/40 transition-colors"
             >
               Continue with Demo Session (Mock Mode)
             </button>
