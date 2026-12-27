@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAVEGUARD // Interactive 3D Engineering Explorer</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Space Grotesk', 'Inter', 'sans-serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: { obsidian: { 950: '#05080D', 900: '#080D14', 850: '#0B111A', 800: '#101926' } }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body { background: #05080D; color: #F8FAFC; margin: 0; overflow: hidden; }
+    .glass {
+      background: rgba(8, 15, 26, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.78);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    input[type="range"].hud-slider {
+      -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    input[type="range"].hud-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 13px; height: 13px; border-radius: 3px;
+      background: #00E5FF; border: 2px solid #05080D; cursor: pointer;
+    }
+    input[type="range"].hud-slider-vertical {
+      -webkit-appearance: none; appearance: none; width: 108px; height: 4px; border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(56, 189, 248, 0.28);
+      transform: rotate(90deg); transform-origin: center; cursor: pointer;
+    }
+    input[type="range"].hud-slider-vertical::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px; border-radius: 3px;
+      background: #00E5FF; border: 2px solid #05080D; box-shadow: 0 0 10px rgba(0, 229, 255, 0.85); cursor: pointer;
+    }
+    .info-pin {
+      position: absolute; transform: translate(-50%, -120%);
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 7px 3px 4px; border-radius: 999px;
+      background: rgba(7, 15, 27, 0.82); border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #E2E8F0; font: 600 9px 'JetBrains Mono', monospace;
+      cursor: pointer; pointer-events: auto; backdrop-filter: blur(8px);
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .info-pin:hover, .info-pin.active-pin { border-color: #00E5FF; background: rgba(8, 30, 52, 0.95); transform: translate(-50%, -120%) scale(1.06); }
+    .active-item { border-color: #00E5FF !important; background: rgba(0, 229, 255, 0.16) !important; }
+    .active-wave { border-color: #f59e0b !important; background: rgba(245, 158, 11, 0.22) !important; color: #fde68a !important; }
+    ::-webkit-scrollbar { width: 5px; } ::-webkit-scrollbar-track { background: #05080D; } ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 999px; }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col font-sans antialiased">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="shrink-0 bg-obsidian-950/95 border-b border-sky-400/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-40">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/45 flex items-center justify-center">
+        <svg class="w-4.5 h-4.5 text-[#00E5FF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0" /><circle cx="12" cy="7" r="2" class="fill-[#00E5FF]" /></svg>
+      </div>
+      <div class="leading-tight">
+        <div class="flex items-center gap-1.5">
+          <span class="font-display font-bold text-sm tracking-wider text-white">WAVEGUARD</span>
+          <span class="text-cyan-400/60 font-mono text-[10px]">//</span>
+          <span class="hidden sm:inline text-[10px] font-mono text-slate-400 uppercase">3D Engineering Explorer</span>
+          <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-[8px] font-mono font-semibold text-sky-300">VISUAL SIMULATION</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6 Main Navigation Sections -->
+    <nav class="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-obsidian-900 border border-sky-400/20" aria-label="Explorer sections">
+      <button data-nav="SHOWROOM" class="nav-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-bold bg-[#00E5FF] text-obsidian-950 transition">3D SHOWROOM</button>
+      <button data-nav="EXPLORER" class="nav-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white transition">COMPONENT EXPLORER</button>
+      <button data-nav="WORKFLOW" class="nav-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white transition">SYSTEM WORKFLOW</button>
+      <button data-nav="PRINCIPLE" class="nav-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white transition">WORKING PRINCIPLE</button>
+      <button data-nav="WAVE" class="nav-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white transition">WAVE SIMULATION</button>
+      <button data-nav="EMERGENCY" class="nav-btn px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold text-slate-300 hover:text-white transition">EMERGENCY MODE</button>
+    </nav>
+
+    <div class="flex items-center gap-1.5 text-[10px] font-mono">
+      <button type="button" onclick="if (window.history.length > 1 && document.referrer && document.referrer.startsWith(window.location.origin)) { window.history.back(); } else { window.location.href = '/'; }" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-semibold transition active:scale-95" title="Exit to previous window">← Exit</button>
+      <a href="/digital-twin.html" class="px-2 py-1 rounded-md bg-obsidian-800 hover:bg-obsidian-700 text-cyan-300 border border-cyan-500/30 transition">Digital Twin</a>
+      <a href="/" class="px-2 py-1 rounded-md bg-obsidian-800 hover:bg-obsidian-700 text-slate-200 border border-slate-700 transition">Dashboard</a>
+    </div>
+  </header>
+
+  <!-- MAIN 3D VIEWPORT -->
+  <main id="explorer-viewport" class="flex-1 relative overflow-hidden bg-[#072b48] select-none">
+    <canvas id="explorer-canvas" class="block w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+
+    <!-- WebGL Fallback -->
+    <div id="webgl-fallback" class="hidden absolute inset-0 z-50 bg-obsidian-950/95 flex items-center justify-center p-6 text-center">
+      <div class="glass rounded-2xl p-6 max-w-md"><h2 class="font-display font-bold text-lg text-white">WebGL Required</h2><p class="text-xs text-slate-400 mt-2">Enable WebGL or hardware acceleration to explore the 3D WAVEGUARD model.</p></div>
+    </div>
+
+    <!-- Clickable Floating Info Pins Layer -->
+    <div id="info-pin-layer" class="pointer-events-none absolute inset-0 z-10 overflow-hidden"></div>
+
+    <!-- Top-Left Quick Visibility Toggles + Connection Color Legend -->
+    <div class="absolute top-3 left-3 z-20 flex flex-col gap-2">
+      <div class="glass rounded-xl px-2.5 py-1.5 flex flex-wrap items-center gap-2.5 text-[10px] font-mono">
+        <label class="flex items-center gap-1 cursor-pointer text-slate-200"><input id="toggle-paths" type="checkbox" checked class="accent-cyan-400" /><span>Paths</span></label>
+        <label class="flex items-center gap-1 cursor-pointer text-slate-200"><input id="toggle-flux" type="checkbox" checked class="accent-cyan-400" /><span>Flux</span></label>
+        <label class="flex items-center gap-1 cursor-pointer text-slate-200"><input id="toggle-pins" type="checkbox" checked class="accent-cyan-400" /><span>Info Icons</span></label>
+        <label class="flex items-center gap-1 cursor-pointer text-slate-200"><input id="toggle-fish" type="checkbox" checked class="accent-cyan-400" /><span>Fish</span></label>
+        <label class="flex items-center gap-1 cursor-pointer text-slate-200"><input id="toggle-ship" type="checkbox" checked class="accent-cyan-400" /><span>Ship</span></label>
+      </div>
+      <div class="glass rounded-lg px-2.5 py-1 flex flex-wrap items-center gap-3 text-[9px] font-mono text-slate-300">
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Mechanical</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Electrical</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00E5FF]"></span>Sensor</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-purple-400"></span>Wireless Comms</span>
+      </div>
+    </div>
+
+    <!-- LEFT SECTION PANELS (Shown when user picks a nav section!) -->
+    <!-- COMPONENT EXPLORER -->
+    <section id="panel-EXPLORER" class="hidden absolute top-[88px] left-3 z-30 glass rounded-2xl p-3 w-[275px] max-h-[68vh] flex flex-col gap-2">
+      <div class="text-xs font-display font-bold text-white uppercase tracking-wider">Component Explorer</div>
+      <input id="explorer-search" type="search" placeholder="Search sensors, coil, buoy..." class="w-full rounded-lg bg-obsidian-950 border border-sky-400/25 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#00E5FF] focus:outline-none" />
+      <div id="explorer-list" class="overflow-y-auto space-y-1.5 pr-1 flex-1"></div>
+    </section>
+
+    <!-- SYSTEM WORKFLOW -->
+    <section id="panel-WORKFLOW" class="hidden absolute top-[88px] left-3 z-30 glass rounded-2xl p-3.5 w-[295px] space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-display font-bold text-white uppercase tracking-wider">System Workflow</span>
+        <span id="wf-step-num" class="text-[10px] font-mono text-cyan-300 font-bold">STEP 1 / 10</span>
+      </div>
+      <div id="wf-step-title" class="text-sm font-display font-bold text-cyan-200">Ocean Wave Input</div>
+      <p id="wf-step-desc" class="text-xs text-slate-300 leading-relaxed">Passing waves lift and lower the white rectangular floating buoy box smoothly at the water surface.</p>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button id="wf-prev" class="flex-1 py-1.5 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-xs font-mono text-slate-200 border border-slate-700">← Prev</button>
+        <button id="wf-next" class="flex-1 py-1.5 rounded-lg bg-[#00E5FF] hover:bg-cyan-300 text-xs font-mono font-bold text-obsidian-950">Next Step →</button>
+      </div>
+    </section>
+
+    <!-- WORKING PRINCIPLE -->
+    <section id="panel-PRINCIPLE" class="hidden absolute top-[88px] left-3 z-30 glass rounded-2xl p-3.5 w-[315px] space-y-2.5">
+      <div class="text-xs font-display font-bold text-white uppercase tracking-wider">Working Principle</div>
+      <p class="text-[11px] text-slate-300 leading-relaxed">
+        <strong>Linear Electromagnetic Induction:</strong> Wave heave moves the white rectangular buoy and its alternating N/S magnet rod up and down through the submerged copper coil. Relative velocity induces AC voltage (<strong>ε = −N·dΦ/dt</strong>) with <em>no DC motor, pulley, or rotating shaft</em>.
+      </p>
+      <div class="grid grid-cols-3 gap-1.5 font-mono text-center text-[10px]">
+        <div class="p-1.5 rounded bg-obsidian-950 border border-slate-800"><span class="text-[8px] text-slate-400 block">REL VEL</span><span id="pr-rel-vel" class="text-amber-300 font-bold tabular-nums">0.0 cm/s</span></div>
+        <div class="p-1.5 rounded bg-obsidian-950 border border-slate-800"><span class="text-[8px] text-slate-400 block">AC COIL</span><span id="pr-ac-v" class="text-sky-300 font-bold tabular-nums">0.00 V</span></div>
+        <div class="p-1.5 rounded bg-obsidian-950 border border-slate-800"><span class="text-[8px] text-slate-400 block">RECT DC</span><span id="pr-dc-v" class="text-emerald-300 font-bold tabular-nums">0.00 V</span></div>
+      </div>
+      <canvas id="principle-scope" width="285" height="95" class="w-full rounded-lg border border-sky-400/25"></canvas>
+      <div class="flex justify-between text-[9px] font-mono text-slate-400">
+        <span><span class="text-sky-400">━</span> AC Induced (before rectifier)</span>
+        <span><span class="text-emerald-400">━</span> Rectified DC</span>
+      </div>
+    </section>
+
+    <!-- WAVE SIMULATION -->
+    <section id="panel-WAVE" class="hidden absolute top-[88px] left-3 z-30 glass rounded-2xl p-3.5 w-[290px] space-y-2.5">
+      <div class="text-xs font-display font-bold text-white uppercase tracking-wider">Wave Simulation</div>
+      <div class="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+        <button data-wave="CALM" class="wave-btn py-1.5 rounded-lg bg-obsidian-950 text-slate-200 border border-slate-700">CALM SEA</button>
+        <button data-wave="NORMAL" class="wave-btn active-wave py-1.5 rounded-lg bg-obsidian-950 text-slate-200 border border-slate-700">NORMAL</button>
+        <button data-wave="MODERATE" class="wave-btn py-1.5 rounded-lg bg-obsidian-950 text-slate-200 border border-slate-700">MODERATE</button>
+        <button data-wave="ROUGH" class="wave-btn py-1.5 rounded-lg bg-obsidian-950 text-amber-300 border border-slate-700">ROUGH SEA</button>
+        <button data-wave="EXTREME" class="wave-btn py-1.5 rounded-lg bg-obsidian-950 text-orange-300 border border-slate-700">EXTREME</button>
+        <button data-wave="STORM" class="wave-btn py-1.5 rounded-lg bg-obsidian-950 text-red-300 border border-slate-700">STORM SURGE</button>
+      </div>
+      <div id="wave-status-box" class="text-[10px] font-mono rounded p-2 bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+        <span id="wave-status-text">NORMAL WAVES — Nominal operating wave.</span>
+      </div>
+      <label class="block text-[10px] font-mono">
+        <span class="flex justify-between text-slate-300 mb-1"><span>Movement Speed</span><span id="wave-speed-val" class="text-cyan-300">1.00×</span></span>
+        <input id="wave-speed-slider" type="range" min="0.2" max="2.5" step="0.05" value="1.0" class="w-full hud-slider" />
+      </label>
+      <div class="text-[9px] text-slate-400">Procedural visualization (not validated CFD hydrodynamics).</div>
+    </section>
+
+    <!-- EMERGENCY MODE -->
+    <section id="panel-EMERGENCY" class="hidden absolute top-[88px] left-3 z-30 glass rounded-2xl p-3.5 w-[300px] space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-display font-bold text-white uppercase tracking-wider">Emergency Demo</span>
+        <span id="em-status-badge" class="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">NORMAL</span>
+      </div>
+      <div class="grid grid-cols-1 gap-1.5 font-mono text-[10px]">
+        <button data-em="WAVE_HEIGHT" class="em-btn py-1.5 px-2.5 text-left rounded-lg bg-obsidian-950 hover:bg-amber-500/15 text-amber-200 border border-amber-500/30">Excessive Wave Height</button>
+        <button data-em="BUOY_MOTION" class="em-btn py-1.5 px-2.5 text-left rounded-lg bg-obsidian-950 hover:bg-red-500/15 text-red-200 border border-red-500/30">Excessive Buoy Movement</button>
+        <button data-em="ABNORMAL_TILT" class="em-btn py-1.5 px-2.5 text-left rounded-lg bg-obsidian-950 hover:bg-red-500/15 text-red-200 border border-red-500/30">Abnormal Tilt / Capsize</button>
+        <button data-em="GEN_OVERLOAD" class="em-btn py-1.5 px-2.5 text-left rounded-lg bg-obsidian-950 hover:bg-red-500/15 text-red-200 border border-red-500/30">Generator Overload (Cutoff)</button>
+        <button data-em="CABLE_STRESS" class="em-btn py-1.5 px-2.5 text-left rounded-lg bg-obsidian-950 hover:bg-red-500/15 text-red-200 border border-red-500/30">Cable Stress / Snap</button>
+        <button data-em="SENSOR_FAILURE" class="em-btn py-1.5 px-2.5 text-left rounded-lg bg-obsidian-950 hover:bg-amber-500/15 text-amber-200 border border-amber-500/30">Sensor Failure (HC-SR04)</button>
+      </div>
+      <p id="em-response-text" class="text-[10px] font-mono text-slate-300 bg-obsidian-950/90 border border-slate-800 rounded p-2 leading-relaxed">All components operating normally (simulated values).</p>
+      <button id="btn-em-reset" class="w-full py-1.5 rounded-lg bg-emerald-600/85 hover:bg-emerald-500 text-white font-mono font-bold text-[10px]">RESET EMERGENCY</button>
+    </section>
+
+    <!-- RIGHT COMPONENT INFORMATION PANEL (Opens on any click or info icon!) -->
+    <aside id="inspector-panel" class="hidden absolute top-3 right-[62px] z-30 glass rounded-2xl p-3.5 w-[315px] max-w-[82vw] max-h-[82vh] overflow-y-auto space-y-2.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="i-cat" class="text-[9px] font-mono uppercase tracking-wider text-cyan-300">Category</span>
+          <h2 id="i-name" class="font-display font-bold text-base text-white leading-tight mt-0.5">Component</h2>
+          <div id="i-loc" class="text-[10px] font-mono text-slate-400 mt-0.5">Location</div>
+        </div>
+        <button id="btn-close-inspector" class="text-slate-400 hover:text-white text-sm px-1">✕</button>
+      </div>
+
+      <div class="flex gap-1.5">
+        <button id="btn-zoom-selected" class="flex-1 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[10px] font-mono font-semibold text-cyan-200">Zoom to Part</button>
+        <button id="btn-reset-view" class="flex-1 py-1 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-slate-700 text-[10px] font-mono text-slate-200">Full Assembly</button>
+      </div>
+
+      <div class="space-y-2 text-[11px] leading-relaxed">
+        <div><span class="font-mono text-[9px] text-cyan-300 uppercase block">Main Purpose</span><p id="i-purpose" class="text-slate-200"></p></div>
+        <div><span class="font-mono text-[9px] text-cyan-300 uppercase block">How It Works</span><p id="i-how" class="text-slate-300"></p></div>
+        <div><span class="font-mono text-[9px] text-cyan-300 uppercase block">Why WAVEGUARD Needs It</span><p id="i-why" class="text-slate-300"></p></div>
+        <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+          <div class="p-2 rounded-lg bg-obsidian-950 border border-slate-800"><span class="font-mono text-[8px] text-emerald-300 uppercase block">Input</span><span id="i-input" class="text-slate-200"></span></div>
+          <div class="p-2 rounded-lg bg-obsidian-950 border border-slate-800"><span class="font-mono text-[8px] text-amber-300 uppercase block">Output</span><span id="i-output" class="text-slate-200"></span></div>
+        </div>
+        <div><span class="font-mono text-[9px] text-cyan-300 uppercase block">Connected Components</span><div id="i-connections" class="flex flex-wrap gap-1 mt-1"></div></div>
+        <div><span class="font-mono text-[9px] text-sky-300 uppercase block">Operating Principle</span><p id="i-principle" class="font-mono text-[10px] text-sky-200"></p></div>
+        <div><span class="font-mono text-[9px] text-red-300 uppercase block">Possible Failure Conditions</span><p id="i-failures" class="text-slate-300"></p></div>
+      </div>
+
+      <div class="border-t border-slate-800 pt-2 space-y-1.5 text-[10px]">
+        <div class="font-mono text-[9px] font-bold text-white uppercase tracking-wider">Engineering Explanation</div>
+        <p class="text-slate-300"><strong class="text-cyan-300">Inside:</strong> <span id="i-inside"></span></p>
+        <p class="text-slate-300"><strong class="text-cyan-300">Measures/Controls:</strong> <span id="i-measures"></span></p>
+        <p class="text-slate-300"><strong class="text-cyan-300">System Role:</strong> <span id="i-contrib"></span></p>
+        <p class="text-slate-300"><strong class="text-red-300">If It Stops:</strong> <span id="i-stops"></span></p>
+      </div>
+    </aside>
+
+    <!-- VERTICAL ZOOM BAR (Clear right edge) -->
+    <div class="absolute bottom-[74px] right-3 z-20 glass rounded-xl py-2 px-1.5 flex flex-col items-center gap-1.5 font-mono w-[42px]" aria-label="Zoom controls">
+      <button id="btn-zoom-in" type="button" class="w-7 h-7 rounded-lg bg-obsidian-950 hover:bg-cyan-500/20 border border-sky-400/35 text-cyan-300 font-bold text-base leading-none flex items-center justify-center" title="Zoom In">+</button>
+      <div class="h-[112px] w-7 flex items-center justify-center my-0.5">
+        <input id="slider-zoom" type="range" min="3.4" max="58" step="0.2" value="13.8" class="hud-slider-vertical" aria-label="Vertical zoom slider" />
+      </div>
+      <span id="zoom-pct-label" class="text-[9px] font-semibold text-cyan-200 tabular-nums">100%</span>
+      <button id="btn-zoom-out" type="button" class="w-7 h-7 rounded-lg bg-obsidian-950 hover:bg-cyan-500/20 border border-sky-400/35 text-cyan-300 font-bold text-base leading-none flex items-center justify-center" title="Zoom Out">−</button>
+      <button id="btn-zoom-reset" type="button" class="w-7 h-6 rounded-md bg-obsidian-950 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 flex items-center justify-center" title="Reset Zoom">↺</button>
+    </div>
+
+    <!-- BOTTOM DOCK: 10 CAMERA PRESETS + PLAYBACK CONTROLS -->
+    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 glass rounded-xl px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1 max-w-[94vw] font-mono text-[9px]">
+      <button data-cam="FULL" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-cyan-200">FULL</button>
+      <button data-cam="FRONT" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">FRONT</button>
+      <button data-cam="SIDE" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">SIDE</button>
+      <button data-cam="TOP" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">TOP</button>
+      <button data-cam="ISO" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">ISO</button>
+      <button data-cam="UNDERWATER" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">UNDERWATER</button>
+      <button data-cam="BUOY" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">BUOY</button>
+      <button data-cam="GENERATOR" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">GENERATOR</button>
+      <button data-cam="ELECTRONICS" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">ELECTRONICS</button>
+      <button data-cam="CABLE" class="cam-btn px-2 py-1 rounded bg-slate-800/80 hover:bg-cyan-500/25 text-slate-200">CABLE</button>
+      <span class="mx-1 text-slate-700">|</span>
+      <button id="btn-play" class="px-2 py-1 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold">PAUSE</button>
+      <button id="btn-slowmo" class="px-2 py-1 rounded bg-obsidian-800 border border-slate-700 text-slate-200">SLOW-MO</button>
+      <button id="btn-xray" class="px-2 py-1 rounded bg-obsidian-800 border border-slate-700 text-slate-200">X-RAY: OFF</button>
+      <button id="btn-autorot" class="px-2 py-1 rounded bg-obsidian-800 border border-slate-700 text-cyan-300">ORBIT: ON</button>
+    </div>
+  </main>
+
+  <script src="./explorer/components-data.js"></script>
+  <script src="./explorer/explorer.js"></script>
+</body>
+</html>

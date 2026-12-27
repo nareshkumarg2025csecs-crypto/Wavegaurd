@@ -215,6 +215,10 @@
       <button class="js-estop inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-bold bg-red-600/80 hover:bg-red-500 text-white border border-red-400/60 shadow-[0_0_12px_rgba(239,68,68,0.3)] transition active:scale-95">
         E-STOP
       </button>
+
+      <a href="/explorer.html" class="hidden md:inline-flex items-center px-2 py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-obsidian-800 hover:bg-obsidian-700 text-cyan-300 border border-cyan-500/30 transition" title="Open 3D Engineering Explorer">Explorer</a>
+
+      <button type="button" onclick="if (window.history.length > 1 && document.referrer && document.referrer.startsWith(window.location.origin)) { window.history.back(); } else { window.location.href = '/'; }" class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 transition active:scale-95" title="Exit to previous window">← Exit</button>
     </div>
   </header>
 

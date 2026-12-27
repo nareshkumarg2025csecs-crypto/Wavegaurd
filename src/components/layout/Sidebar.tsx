@@ -4,6 +4,7 @@ import {
   Bell,
   Box,
   ChartNoAxesCombined,
+  Compass,
   History,
   Info,
   LayoutDashboard,
@@ -113,7 +114,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             <span>3D Digital Twin</span>
           </span>
           <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary text-white">
-            3D
+            SIM
+          </span>
+        </a>
+
+        <a
+          href="/explorer.html"
+          onClick={onCloseMobile}
+          className="group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-heading bg-bg hover:bg-primary-light/50 transition-colors mt-1.5 border border-border hover:border-primary/25"
+        >
+          <span className="flex items-center gap-3">
+            <Compass size={20} strokeWidth={1.8} className="text-primary" />
+            <span>3D Explorer</span>
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary-light text-primary">
+            360°
           </span>
         </a>
       </nav>

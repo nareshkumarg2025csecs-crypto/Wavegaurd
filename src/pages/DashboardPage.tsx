@@ -6,6 +6,7 @@ import {
   Bell,
   Box,
   Check,
+  Compass,
   Database,
   Gauge,
   NotebookPen,
@@ -142,6 +143,13 @@ export const DashboardPage: React.FC = () => {
           >
             <Box size={16} strokeWidth={1.8} />
             3D Digital Twin
+          </a>
+          <a
+            href="/explorer.html"
+            className="inline-flex items-center gap-2 rounded-xl border border-border bg-bg px-4 py-2.5 text-sm font-semibold text-heading hover:bg-primary-light/60 hover:text-primary transition-colors"
+          >
+            <Compass size={16} strokeWidth={1.8} />
+            3D Explorer
           </a>
           <Link
             to="/analytics"
