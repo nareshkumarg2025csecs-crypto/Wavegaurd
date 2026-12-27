@@ -1,20 +1,20 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { X } from 'lucide-react';
 import {
-  Bell,
-  Box,
-  ChartNoAxesCombined,
-  Compass,
-  Globe,
-  History,
-  Info,
-  LayoutDashboard,
-  MapPin,
-  NotebookPen,
-  Settings2,
-  Waves,
-  X,
-} from 'lucide-react';
+  FlatAboutIcon,
+  FlatAlertsIcon,
+  FlatAnalyticsIcon,
+  FlatCubeTwinIcon,
+  FlatDashboardIcon,
+  FlatExplorerIcon,
+  FlatGlobeIcon,
+  FlatHistoryIcon,
+  FlatLocationIcon,
+  FlatLogoIcon,
+  FlatNotesIcon,
+  FlatSettingsIcon,
+} from '../ui/FlatNavIcons';
 import { cn } from '../../lib/utils';
 import { useWaveGuard } from '../../contexts/WaveGuardContext';
 
@@ -24,14 +24,14 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined },
-  { to: '/alerts', label: 'Alerts', icon: Bell, showBadge: true },
-  { to: '/history', label: 'History', icon: History },
-  { to: '/location', label: 'Device Location', icon: MapPin },
-  { to: '/notes', label: 'Notes', icon: NotebookPen },
-  { to: '/settings', label: 'Settings', icon: Settings2 },
-  { to: '/about', label: 'About', icon: Info },
+  { to: '/', label: 'Dashboard', icon: FlatDashboardIcon, end: true },
+  { to: '/analytics', label: 'Analytics', icon: FlatAnalyticsIcon },
+  { to: '/alerts', label: 'Alerts', icon: FlatAlertsIcon, showBadge: true },
+  { to: '/history', label: 'History', icon: FlatHistoryIcon },
+  { to: '/location', label: 'Device Location', icon: FlatLocationIcon },
+  { to: '/notes', label: 'Notes', icon: FlatNotesIcon },
+  { to: '/settings', label: 'Settings', icon: FlatSettingsIcon },
+  { to: '/about', label: 'About', icon: FlatAboutIcon },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
@@ -40,10 +40,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const navContent = (
     <div className="flex h-full flex-col bg-[#040A16] border-r border-border">
       {/* Brand Header */}
-      <div className="flex items-center justify-between px-5 py-5 border-b border-border/80">
+      <div className="flex items-center justify-between px-4 py-4 border-b border-border/80">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-primary/15 border border-primary/45 flex items-center justify-center text-primary shadow-glow">
-            <Waves size={22} strokeWidth={1.8} />
+          <div className="h-10 w-10 rounded-xl bg-primary/10 border border-primary/35 flex items-center justify-center shadow-glow">
+            <FlatLogoIcon size={34} />
           </div>
           <div>
             <span className="font-heading text-lg font-bold text-heading tracking-tight block leading-none">
@@ -65,7 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       </div>
 
       {/* Navigation Links */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Main navigation">
+      <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto" aria-label="Main navigation">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
@@ -76,24 +76,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               onClick={onCloseMobile}
               className={({ isActive }) =>
                 cn(
-                  'group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all border',
+                  'group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-all border',
                   isActive
-                    ? 'bg-primary-light text-primary border-primary/30 shadow-[inset_0_0_20px_rgba(34,197,94,0.08)]'
+                    ? 'bg-primary-light text-primary border-primary/35 shadow-[inset_0_0_20px_rgba(0,229,255,0.08)]'
                     : 'text-body border-transparent hover:bg-white/5 hover:text-heading'
                 )
               }
             >
-              {({ isActive }) => (
+              {() => (
                 <>
                   <span className="flex items-center gap-3">
-                    <Icon
-                      size={20}
-                      strokeWidth={1.8}
-                      className={cn(
-                        'transition-colors',
-                        isActive ? 'text-primary' : 'text-body group-hover:text-heading'
-                      )}
-                    />
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] border border-white/[0.07] transition-transform duration-200 group-hover:scale-105">
+                      <Icon size={22} />
+                    </span>
                     <span>{item.label}</span>
                   </span>
                   {item.showBadge && unreadAlertsCount > 0 && (
@@ -110,10 +105,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         <a
           href="/globe.html"
           onClick={onCloseMobile}
-          className="group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-heading bg-surface-2 hover:bg-primary-light/50 transition-colors mt-1.5 border border-border hover:border-primary/35"
+          className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-heading bg-surface-2 hover:bg-primary-light/50 transition-colors mt-2 border border-border hover:border-primary/35"
         >
           <span className="flex items-center gap-3">
-            <Globe size={20} strokeWidth={1.8} className="text-success" />
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] border border-white/[0.08] transition-transform duration-200 group-hover:scale-105">
+              <FlatGlobeIcon size={22} />
+            </span>
             <span>3D World Globe</span>
           </span>
           <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-success-light text-success">
@@ -124,13 +121,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         <a
           href="/digital-twin.html"
           onClick={onCloseMobile}
-          className="group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-primary bg-primary-light/60 hover:bg-primary-light transition-colors mt-3 border border-primary/20"
+          className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-primary bg-primary-light/70 hover:bg-primary-light transition-colors mt-1.5 border border-primary/30"
         >
           <span className="flex items-center gap-3">
-            <Box size={20} strokeWidth={1.8} className="text-primary" />
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] border border-primary/25 transition-transform duration-200 group-hover:scale-105">
+              <FlatCubeTwinIcon size={22} />
+            </span>
             <span>3D Digital Twin</span>
           </span>
-          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary text-white">
+          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary text-[#030A14]">
             SIM
           </span>
         </a>
@@ -138,10 +137,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         <a
           href="/explorer.html"
           onClick={onCloseMobile}
-          className="group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-heading bg-bg hover:bg-primary-light/50 transition-colors mt-1.5 border border-border hover:border-primary/25"
+          className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-heading bg-bg hover:bg-primary-light/50 transition-colors mt-1.5 border border-border hover:border-primary/25"
         >
           <span className="flex items-center gap-3">
-            <Compass size={20} strokeWidth={1.8} className="text-primary" />
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] border border-white/[0.08] transition-transform duration-200 group-hover:scale-105">
+              <FlatExplorerIcon size={22} />
+            </span>
             <span>3D Explorer</span>
           </span>
           <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary-light text-primary">

@@ -152,3 +152,37 @@
 ::-webkit-scrollbar-track { background: #030812; }
 ::-webkit-scrollbar-thumb { background: #173049; border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: #00E5FF; }
+
+/* Embedded CesiumJS 3D God-Eye Earth chrome */
+.cesium-waveguard-host .cesium-viewer,
+.cesium-waveguard-host .cesium-viewer-cesiumWidgetContainer,
+.cesium-waveguard-host .cesium-widget,
+.cesium-waveguard-host .cesium-widget canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 0.75rem;
+}
+.cesium-waveguard-host .cesium-viewer-bottom {
+  bottom: 4px !important;
+  left: 8px !important;
+  right: 8px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.cesium-waveguard-host .cesium-credit-logoContainer {
+  transform: scale(0.72);
+  transform-origin: left bottom;
+  opacity: 0.7;
+  pointer-events: auto;
+}
+.cesium-waveguard-host .cesium-credit-textContainer {
+  font-size: 9px !important;
+  color: rgba(148, 163, 184, 0.75) !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  pointer-events: auto;
+}
+.cesium-waveguard-host .cesium-credit-expand-link {
+  color: #38BDF8 !important;
+}
