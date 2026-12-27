@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { X } from '../ui/FlatIcons';
 import {
   FlatAboutIcon,
   FlatAlertsIcon,
@@ -13,6 +13,7 @@ import {
   FlatLocationIcon,
   FlatLogoIcon,
   FlatNotesIcon,
+  FlatOceanIcon,
   FlatSettingsIcon,
 } from '../ui/FlatNavIcons';
 import { cn } from '../../lib/utils';
@@ -29,7 +30,8 @@ const NAV_ITEMS = [
   { to: '/alerts', label: 'Alerts', icon: FlatAlertsIcon, showBadge: true },
   { to: '/history', label: 'History', icon: FlatHistoryIcon },
   { to: '/location', label: 'Device Location', icon: FlatLocationIcon },
-  { to: '/notes', label: 'Notes', icon: FlatNotesIcon },
+  { to: '/ocean', label: 'Ocean Data', icon: FlatOceanIcon },
+  { to: '/notes', label: 'Report', icon: FlatNotesIcon },
   { to: '/settings', label: 'Settings', icon: FlatSettingsIcon },
   { to: '/about', label: 'About', icon: FlatAboutIcon },
 ];

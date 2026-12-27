@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, Check, CheckCheck, Filter } from 'lucide-react';
+import { Bell, Check, CheckCheck, Filter } from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { SeverityBadge } from '../components/ui/StatusBadge';
 import { EmptyState } from '../components/ui/EmptyState';

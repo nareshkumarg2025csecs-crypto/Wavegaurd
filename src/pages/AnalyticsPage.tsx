@@ -6,7 +6,7 @@ import {
   TrendingUp,
   Waves,
   Zap,
-} from 'lucide-react';
+} from '../components/ui/FlatIcons';
 import {
   Area,
   AreaChart,

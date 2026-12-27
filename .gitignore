@@ -26,5 +26,6 @@ dist-ssr
 # Backend secrets & local caches
 backend/.env
 backend/*.db
+backend/ocean_cache_data/
 __pycache__/
 .pytest_cache/

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, CheckCircle2, Save, ShieldCheck, Wifi } from 'lucide-react';
+import { Bell, CheckCircle2, Save, ShieldCheck, Wifi } from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { useWaveGuard } from '../contexts/WaveGuardContext';
 import type { DeviceSettings } from '../types/waveguard';

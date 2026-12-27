@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Lock, Mail, Waves } from 'lucide-react';
+import { Lock, Mail, Waves } from '../components/ui/FlatIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { dataService } from '../services/dataService';
 

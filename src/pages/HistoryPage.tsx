@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownUp, Calendar, ChevronLeft, ChevronRight, Download, History } from 'lucide-react';
+import { ArrowDownUp, Calendar, ChevronLeft, ChevronRight, Download, History } from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useWaveGuard } from '../contexts/WaveGuardContext';

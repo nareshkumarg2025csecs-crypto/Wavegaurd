@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Cpu, Database, ShieldCheck, Waves, Zap } from 'lucide-react';
+import { Activity, Cpu, Database, ShieldCheck, Waves, Zap } from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { useWaveGuard } from '../contexts/WaveGuardContext';
 

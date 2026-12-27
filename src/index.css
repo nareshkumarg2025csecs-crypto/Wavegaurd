@@ -186,3 +186,35 @@
 .cesium-waveguard-host .cesium-credit-expand-link {
   color: #38BDF8 !important;
 }
+
+/* Smooth Vertical Logarithmic Zoom Bar for Cesium Maps */
+.cesium-zoom-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 132px;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.45), rgba(0, 229, 255, 0.95));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  transform: rotate(-90deg);
+  transform-origin: center;
+  cursor: pointer;
+}
+.cesium-zoom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: #00E5FF;
+  border: 2px solid #030812;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.75);
+}
+.cesium-zoom-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: #00E5FF;
+  border: 2px solid #030812;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.75);
+}

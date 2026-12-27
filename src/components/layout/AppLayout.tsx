@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from '../ui/FlatIcons';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { AmbientStarfieldCanvas } from '../fx/AmbientStarfieldCanvas';

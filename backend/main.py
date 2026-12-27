@@ -11,6 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from .auth_router import router as auth_router
 from .location_models import LocationDatabase
 from .location_router import SlidingWindowRateLimiter, router as location_router
+from .ocean.ocean_api_router import router as ocean_router
+from .ocean.ocean_data_service import OceanDataService
 from .wifi_geolocation_service import WifiGeolocationService
 
 load_dotenv()
@@ -37,6 +39,8 @@ def create_app(
             app.state.geo_service = WifiGeolocationService()
         if not hasattr(app.state, "rate_limiter") or app.state.rate_limiter is None:
             app.state.rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_sec=60.0)
+        if not hasattr(app.state, "ocean_service") or app.state.ocean_service is None:
+            app.state.ocean_service = OceanDataService()
         yield
 
     app = FastAPI(
@@ -67,6 +71,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(location_router)
+    app.include_router(ocean_router)
     return app
 
 

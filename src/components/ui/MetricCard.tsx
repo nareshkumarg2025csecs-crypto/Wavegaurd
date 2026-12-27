@@ -1,7 +1,7 @@
 import React from 'react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
-import { TrendingDown, TrendingUp, Minus } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { TrendingDown, TrendingUp, Minus } from './FlatIcons';
+import type { LucideIcon } from './FlatIcons';
 import { cn } from '../../lib/utils';
 import { useGlassInteraction } from '../fx/useGlassInteraction';
 

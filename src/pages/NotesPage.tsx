@@ -1,10 +1,33 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, NotebookPen, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  Calendar,
+  Download,
+  Edit2,
+  NotebookPen,
+  Plus,
+  Search,
+  Trash2,
+  User,
+  X,
+} from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { useAuth } from '../contexts/AuthContext';
 import { useWaveGuard } from '../contexts/WaveGuardContext';
+import {
+  downloadLabReportCsv,
+  downloadLabReportHtml,
+  printLabReportPdf,
+} from '../lib/reportGenerator';
 import { cn, formatDateTime } from '../lib/utils';
 import type { NoteCategory, NoteItem } from '../types/waveguard';
+
+function toLocalInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
 
 const CATEGORIES: NoteCategory[] = ['Observation', 'Testing', 'Issue', 'Maintenance'];
 
@@ -16,9 +39,96 @@ const CATEGORY_BADGE: Record<NoteCategory, string> = {
 };
 
 export const NotesPage: React.FC = () => {
-  const { notes, latest, addNote, editNote, removeNote, searchQuery } = useWaveGuard();
+  const { user } = useAuth();
+  const {
+    notes,
+    telemetry,
+    alerts,
+    selectedDeviceId,
+    mode,
+    latest,
+    addNote,
+    editNote,
+    removeNote,
+    searchQuery,
+  } = useWaveGuard();
   const [categoryFilter, setCategoryFilter] = useState<'All' | NoteCategory>('All');
   const [localSearch, setLocalSearch] = useState('');
+
+  // Lab Technician Report Download state (time duration picker + operator stamp)
+  const [reportPreset, setReportPreset] = useState<'15m' | '1h' | '6h' | '24h' | 'all' | 'custom'>('1h');
+  const [reportFrom, setReportFrom] = useState(() =>
+    toLocalInputValue(new Date(Date.now() - 3600 * 1000))
+  );
+  const [reportTo, setReportTo] = useState(() => toLocalInputValue(new Date()));
+  const [incTelemetry, setIncTelemetry] = useState(true);
+  const [incNotes, setIncNotes] = useState(true);
+  const [incAlerts, setIncAlerts] = useState(true);
+  const [reportFeedback, setReportFeedback] = useState<string | null>(null);
+
+  const applyPreset = (preset: '15m' | '1h' | '6h' | '24h' | 'all') => {
+    setReportPreset(preset);
+    const now = new Date();
+    setReportTo(toLocalInputValue(now));
+    if (preset === 'all') {
+      const oldest = telemetry.length
+        ? new Date(Math.min(...telemetry.map((t) => new Date(t.created_at).getTime())))
+        : new Date(now.getTime() - 24 * 3600 * 1000);
+      setReportFrom(toLocalInputValue(oldest));
+      return;
+    }
+    const ms =
+      preset === '15m'
+        ? 15 * 60 * 1000
+        : preset === '1h'
+        ? 3600 * 1000
+        : preset === '6h'
+        ? 6 * 3600 * 1000
+        : 24 * 3600 * 1000;
+    setReportFrom(toLocalInputValue(new Date(now.getTime() - ms)));
+  };
+
+  const reportFiltered = useMemo(() => {
+    const fromMs = reportFrom ? new Date(reportFrom).getTime() : 0;
+    const toMs = reportTo ? new Date(reportTo).getTime() : Number.MAX_SAFE_INTEGER;
+    const inRange = (iso: string) => {
+      const ts = new Date(iso).getTime();
+      if (!Number.isFinite(ts)) return false;
+      return ts >= fromMs && ts <= toMs;
+    };
+    return {
+      fromIso: new Date(fromMs || Date.now() - 3600 * 1000).toISOString(),
+      toIso: new Date(Number.isFinite(toMs) && toMs < Number.MAX_SAFE_INTEGER ? toMs : Date.now()).toISOString(),
+      telemetry: reportPreset === 'all' ? telemetry : telemetry.filter((t) => inRange(t.created_at)),
+      alerts: reportPreset === 'all' ? alerts : alerts.filter((a) => inRange(a.created_at)),
+      notes: reportPreset === 'all' ? notes : notes.filter((n) => inRange(n.created_at)),
+    };
+  }, [alerts, notes, reportFrom, reportPreset, reportTo, telemetry]);
+
+  const handleDownloadReport = (format: 'pdf' | 'html' | 'csv') => {
+    const payload = {
+      user,
+      deviceId: selectedDeviceId,
+      mode,
+      fromIso: reportFiltered.fromIso,
+      toIso: reportFiltered.toIso,
+      telemetry: reportFiltered.telemetry,
+      alerts: reportFiltered.alerts,
+      notes: reportFiltered.notes,
+      includeTelemetryRows: incTelemetry,
+      includeAlerts: incAlerts,
+      includeNotes: incNotes,
+    };
+    const rptId =
+      format === 'pdf'
+        ? printLabReportPdf(payload)
+        : format === 'html'
+        ? downloadLabReportHtml(payload)
+        : downloadLabReportCsv(payload);
+    setReportFeedback(
+      `Generated ${rptId} for ${user?.name || 'Lab Technician'} (ID: ${user?.id || 'N/A'}) — ${reportFiltered.telemetry.length} samples, ${reportFiltered.notes.length} notes, ${reportFiltered.alerts.length} alerts.`
+    );
+  };
 
   // Modal / Form state
   const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
@@ -91,7 +201,7 @@ export const NotesPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-heading text-2xl font-bold text-heading tracking-tight">
-            Experiment Notes
+            Report &amp; Lab Notes
           </h1>
           <p className="text-sm text-body mt-1">
             Document tank tests, calibration runs, issues, and maintenance with optional sensor
@@ -108,6 +218,168 @@ export const NotesPage: React.FC = () => {
           New Note
         </button>
       </div>
+
+      {/* Lab Technician Report Generator (Account Name, ID & Time Duration) */}
+      <Card
+        title="Lab Technician Report Download"
+        subtitle="Export filtered telemetry, alerts, and experiment notes for any chosen time duration — stamped with your Account Name, Account ID, Device ID, and Report ID."
+        action={
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light border border-primary/35 px-2.5 py-1 text-[11px] font-semibold text-primary">
+            <User size={14} />
+            {user?.name || 'Lab Technician'}
+          </span>
+        }
+      >
+        <div className="space-y-4">
+          {/* Operator Identity Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Account Name
+              </span>
+              <span className="font-bold text-heading">{user?.name || 'Unknown Account'}</span>
+            </div>
+            <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Account / Technician ID
+              </span>
+              <span className="font-mono font-bold text-primary break-all">{user?.id || 'N/A'}</span>
+            </div>
+            <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Device ID &amp; Mode
+              </span>
+              <span className="font-mono font-bold text-heading">
+                {selectedDeviceId} • {mode === 'live' ? 'LIVE' : 'SIMULATED'}
+              </span>
+            </div>
+          </div>
+
+          {/* Time Duration Presets & Custom From/To */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted mr-1">
+              <Calendar size={14} />
+              Time Duration:
+            </span>
+            {(
+              [
+                ['15m', 'Last 15m'],
+                ['1h', 'Last 1h'],
+                ['6h', 'Last 6h'],
+                ['24h', 'Last 24h'],
+                ['all', 'All Data'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => applyPreset(k)}
+                className={cn(
+                  'rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                  reportPreset === k
+                    ? 'bg-primary text-[#030A14] border-primary'
+                    : 'bg-bg text-body border-border hover:border-primary/40 hover:text-heading'
+                )}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-4">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+                From (Date &amp; Time)
+              </label>
+              <input
+                type="datetime-local"
+                value={reportFrom}
+                onChange={(e) => {
+                  setReportFrom(e.target.value);
+                  setReportPreset('custom');
+                }}
+                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-heading focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-4">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+                To (Date &amp; Time)
+              </label>
+              <input
+                type="datetime-local"
+                value={reportTo}
+                onChange={(e) => {
+                  setReportTo(e.target.value);
+                  setReportPreset('custom');
+                }}
+                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-heading focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-4 flex flex-wrap items-center gap-3 text-xs text-body pb-2">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={incTelemetry}
+                  onChange={(e) => setIncTelemetry(e.target.checked)}
+                  className="accent-primary"
+                />
+                <span>Telemetry ({reportFiltered.telemetry.length})</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={incNotes}
+                  onChange={(e) => setIncNotes(e.target.checked)}
+                  className="accent-primary"
+                />
+                <span>Notes ({reportFiltered.notes.length})</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={incAlerts}
+                  onChange={(e) => setIncAlerts(e.target.checked)}
+                  className="accent-primary"
+                />
+                <span>Alerts ({reportFiltered.alerts.length})</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => handleDownloadReport('pdf')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-[#030A14] hover:bg-primary-hover transition-colors"
+            >
+              <Download size={15} />
+              Print / Save PDF Report
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadReport('html')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-surface-2 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors"
+            >
+              <Download size={15} />
+              Download HTML Report
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadReport('csv')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-success/40 bg-success-light px-3.5 py-2 text-xs font-semibold text-success hover:bg-success/20 transition-colors"
+            >
+              <Download size={15} />
+              Download CSV Data
+            </button>
+          </div>
+
+          {reportFeedback && (
+            <p className="rounded-xl border border-primary/35 bg-primary-light px-3 py-2 text-[11px] font-medium text-heading">
+              {reportFeedback}
+            </p>
+          )}
+        </div>
+      </Card>
 
       {/* Filter & Search Bar */}
       <Card>
@@ -140,7 +412,7 @@ export const NotesPage: React.FC = () => {
               type="search"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Filter notes..."
+              placeholder="Filter report notes..."
               className="w-full rounded-xl border border-border bg-bg pl-9 pr-3 py-2 text-xs text-heading placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none"
             />
           </div>

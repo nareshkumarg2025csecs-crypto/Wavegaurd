@@ -1,24 +1,61 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Compass,
   Globe,
   Layers,
   Loader2,
+  MapPin,
   Maximize2,
   Minimize2,
   Minus,
   Orbit,
   Plus,
   RotateCcw,
+  Search,
   Target,
-} from 'lucide-react';
+  Waves,
+  X,
+} from './ui/FlatIcons';
 import type { DeviceLocationRecord } from '../pages/LocationPage';
+import {
+  buildOceanGridCanvas,
+  type OceanBBox,
+  type OceanGridPoint,
+  type RasterLayerKey,
+} from './CesiumOceanLayers';
+import {
+  OCEAN_LAYER_CATALOG,
+  OCEAN_LAYER_GROUPS,
+  type OceanTileLayerDef,
+} from './oceanLayerCatalog';
+import { MARITIME_PORTS, type MaritimePort } from './portsCatalog';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
 const CESIUM_BASE_URL = `https://cesium.com/downloads/cesiumjs/releases/${CESIUM_VERSION}/Build/Cesium/`;
 const CESIUM_JS_URL = `${CESIUM_BASE_URL}Cesium.js`;
 const CESIUM_CSS_URL = `${CESIUM_BASE_URL}Widgets/widgets.css`;
+
+const OCEAN_API_BASE =
+  (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:8008';
+
+// Safe vertical zoom bounds (meters)
+const MIN_ALT_M = 40;
+const MAX_ALT_M = 18000000;
+const LOG_MIN = Math.log10(MIN_ALT_M);
+const LOG_MAX = Math.log10(MAX_ALT_M);
+
+function altToSlider(altM: number): number {
+  const clamped = Math.max(MIN_ALT_M, Math.min(MAX_ALT_M, Number.isFinite(altM) ? altM : 500));
+  const t = (Math.log10(clamped) - LOG_MIN) / (LOG_MAX - LOG_MIN);
+  return Math.round((1 - t) * 100);
+}
+
+function sliderToAlt(val: number): number {
+  const t = 1 - Math.max(0, Math.min(100, val)) / 100;
+  return Math.max(MIN_ALT_M, Math.min(MAX_ALT_M, Math.pow(10, LOG_MIN + t * (LOG_MAX - LOG_MIN))));
+}
 
 export interface GlobalDevicePin {
   device_id: string;
@@ -29,6 +66,29 @@ export interface GlobalDevicePin {
 
 type LayerMode = 'satellite' | 'dark' | 'streets';
 type CameraMode = 'tactical' | 'top' | 'global';
+type WaveSimPreset = 'live' | 'calm' | 'moderate' | 'rough' | 'extreme' | 'surge';
+
+const WAVE_PRESETS: Record<
+  Exclude<WaveSimPreset, 'live'>,
+  { label: string; hs: number; tp: number; dir: number }
+> = {
+  calm: { label: 'CALM', hs: 0.4, tp: 5.5, dir: 95 },
+  moderate: { label: 'MOD', hs: 1.5, tp: 8.0, dir: 110 },
+  rough: { label: 'ROUGH', hs: 2.8, tp: 10.2, dir: 120 },
+  extreme: { label: 'EXTREME', hs: 4.5, tp: 12.5, dir: 130 },
+  surge: { label: 'SURGE', hs: 6.2, tp: 14.5, dir: 135 },
+};
+
+interface LivePortWave {
+  timestamp?: string;
+  significant_wave_height_m: number | null;
+  wave_direction_deg: number | null;
+  wave_period_s: number | null;
+  wind_wave_height_m: number | null;
+  swell_wave_height_m: number | null;
+  current_speed_ms: number | null;
+  current_direction_deg: number | null;
+}
 
 interface CesiumGodEyeMapProps {
   deviceId: string;
@@ -39,6 +99,9 @@ interface CesiumGodEyeMapProps {
   onViewModeChange?: (mode: '3d' | '2d') => void;
   onFallbackTo2D?: () => void;
   isStale?: boolean;
+  defaultShowOceanPanel?: boolean;
+  defaultShowPorts?: boolean;
+  defaultShowWaveSim?: boolean;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -52,15 +115,9 @@ declare global {
 let cesiumLoadPromise: Promise<any> | null = null;
 
 function loadCesium(): Promise<any> {
-  if (typeof window === 'undefined') {
-    return Promise.reject(new Error('Window unavailable'));
-  }
-  if (window.Cesium) {
-    return Promise.resolve(window.Cesium);
-  }
-  if (cesiumLoadPromise) {
-    return cesiumLoadPromise;
-  }
+  if (typeof window === 'undefined') return Promise.reject(new Error('Window unavailable'));
+  if (window.Cesium) return Promise.resolve(window.Cesium);
+  if (cesiumLoadPromise) return cesiumLoadPromise;
 
   window.CESIUM_BASE_URL = CESIUM_BASE_URL;
 
@@ -73,16 +130,17 @@ function loadCesium(): Promise<any> {
       document.head.appendChild(link);
     }
 
-    const existing = document.querySelector(`script[data-cesium-js="${CESIUM_VERSION}"]`) as HTMLScriptElement | null;
+    const existing = document.querySelector(
+      `script[data-cesium-js="${CESIUM_VERSION}"]`
+    ) as HTMLScriptElement | null;
     if (existing) {
       if (window.Cesium) {
         resolve(window.Cesium);
         return;
       }
-      existing.addEventListener('load', () => {
-        if (window.Cesium) resolve(window.Cesium);
-        else reject(new Error('Cesium global missing after script load.'));
-      });
+      existing.addEventListener('load', () =>
+        window.Cesium ? resolve(window.Cesium) : reject(new Error('Cesium global missing.'))
+      );
       existing.addEventListener('error', () => {
         cesiumLoadPromise = null;
         reject(new Error('Failed to load CesiumJS from CDN.'));
@@ -95,9 +153,8 @@ function loadCesium(): Promise<any> {
     script.async = true;
     script.setAttribute('data-cesium-js', CESIUM_VERSION);
     script.onload = () => {
-      if (window.Cesium) {
-        resolve(window.Cesium);
-      } else {
+      if (window.Cesium) resolve(window.Cesium);
+      else {
         cesiumLoadPromise = null;
         reject(new Error('CesiumJS loaded without exposing window.Cesium.'));
       }
@@ -137,8 +194,15 @@ function createImageryProvider(Cesium: any, mode: LayerMode) {
 
 function formatAltitude(meters: number): string {
   if (!Number.isFinite(meters) || meters < 0) return '—';
-  if (meters >= 1000) return `${(meters / 1000).toFixed(meters >= 100000 ? 0 : 2)} km`;
+  if (meters >= 1000) return `${(meters / 1000).toFixed(meters >= 100000 ? 0 : 1)} km`;
   return `${meters.toFixed(0)} m`;
+}
+
+function waveHeightColor(hs: number): string {
+  if (hs >= 3.0) return '#EF4444';
+  if (hs >= 2.0) return '#F59E0B';
+  if (hs >= 1.0) return '#00E5FF';
+  return '#2DD4BF';
 }
 
 export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
@@ -150,34 +214,86 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   onViewModeChange,
   onFallbackTo2D,
   isStale = false,
+  defaultShowOceanPanel = false,
+  defaultShowPorts = false,
+  defaultShowWaveSim = false,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<any>(null);
   const cesiumRef = useRef<any>(null);
   const imageryLayerRef = useRef<any>(null);
+  const overlayLayersRef = useRef<Map<string, any>>(new Map());
+  const liveVectorDsRef = useRef<any>(null);
+  const marineDsRef = useRef<any>(null);
+  const portsDsRef = useRef<any>(null);
+  const waveSimDsRef = useRef<any>(null);
   const orbitActiveRef = useRef(false);
   const orbitListenerRef = useRef<(() => void) | null>(null);
   const lastCoordKeyRef = useRef<string>('');
+  const opacityRef = useRef<number>(0.72);
+  const viewModeRef = useRef<'3d' | '2d'>(viewMode);
+  const selectPortRef = useRef<(port: MaritimePort) => void>(() => {});
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [layerMode, setLayerMode] = useState<LayerMode>('satellite');
   const [orbiting, setOrbiting] = useState(false);
+  const [locZoomMaxIn, setLocZoomMaxIn] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [showOceanPanel, setShowOceanPanel] = useState(defaultShowOceanPanel);
+  const [showPorts, setShowPorts] = useState(defaultShowPorts);
+  const [showWaveSim, setShowWaveSim] = useState(defaultShowWaveSim);
+  const [wavePreset, setWavePreset] = useState<WaveSimPreset>('live');
+  const [waveSimPlaying, setWaveSimPlaying] = useState(true);
+  const [selectedPort, setSelectedPort] = useState<MaritimePort | null>(
+    defaultShowPorts ? MARITIME_PORTS[0] : null
+  );
+  const [portLiveWave, setPortLiveWave] = useState<LivePortWave | null>(null);
+  const [portLoading, setPortLoading] = useState(false);
+  const [layerSearch, setLayerSearch] = useState('');
+  const [enabledLayerIds, setEnabledLayerIds] = useState<string[]>([]);
+  const [oceanOpacity, setOceanOpacity] = useState(0.72);
+  const [showMarineLife, setShowMarineLife] = useState(false);
+  const [showVessel, setShowVessel] = useState(false);
+  const [oceanLayerNote, setOceanLayerNote] = useState<string>('');
+  const [oceanLegend, setOceanLegend] = useState<Array<{ label: string; color: string }>>([]);
+  const [zoomSlider, setZoomSlider] = useState<number>(altToSlider(450));
   const [camHud, setCamHud] = useState<{ alt: number; lat: number; lng: number }>({
-    alt: 0,
+    alt: 450,
     lat: latestLoc.latitude ?? 0,
     lng: latestLoc.longitude ?? 0,
   });
 
+  useEffect(() => {
+    opacityRef.current = oceanOpacity;
+    overlayLayersRef.current.forEach((layer) => {
+      layer.alpha = oceanOpacity;
+    });
+  }, [oceanOpacity]);
+
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+
   const targetLat = latestLoc.latitude;
   const targetLng = latestLoc.longitude;
   const accuracyM = Math.max(10, latestLoc.accuracy_m ?? 15);
-  const viewModeRef = useRef<'3d' | '2d'>(viewMode);
-  viewModeRef.current = viewMode;
 
-  const stopOrbit = useCallback(() => {
+  const filteredCatalog = useMemo(() => {
+    const q = layerSearch.trim().toLowerCase();
+    if (!q) return OCEAN_LAYER_CATALOG;
+    return OCEAN_LAYER_CATALOG.filter(
+      (l) =>
+        l.label.toLowerCase().includes(q) ||
+        l.provider.toLowerCase().includes(q) ||
+        l.group.toLowerCase().includes(q) ||
+        l.note.toLowerCase().includes(q)
+    );
+  }, [layerSearch]);
+
+  // Safely release any active orbit / flight / lookAtTransform lock
+  const releaseCamera = useCallback(() => {
     orbitActiveRef.current = false;
     setOrbiting(false);
     const viewer = viewerRef.current;
@@ -185,17 +301,18 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       viewer.scene.preRender.removeEventListener(orbitListenerRef.current);
       orbitListenerRef.current = null;
     }
-    if (viewer && cesiumRef.current) {
+    if (viewer && !viewer.isDestroyed() && cesiumRef.current) {
+      viewer.camera.cancelFlight?.();
       viewer.camera.lookAtTransform(cesiumRef.current.Matrix4.IDENTITY);
     }
   }, []);
 
   const flyToMode = useCallback(
-    (mode: CameraMode, duration = 1.6) => {
+    (mode: CameraMode, duration = 2.0) => {
       const viewer = viewerRef.current;
       const Cesium = cesiumRef.current;
-      if (!viewer || !Cesium || targetLat === null || targetLng === null) return;
-      stopOrbit();
+      if (!viewer || viewer.isDestroyed() || !Cesium || targetLat === null || targetLng === null) return;
+      releaseCamera();
 
       const target = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0);
       const baseRange = Math.max(420, accuracyM * 24);
@@ -204,11 +321,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       if (mode === 'global') {
         viewer.camera.flyTo({
           destination: Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 4800000),
-          orientation: {
-            heading: 0,
-            pitch: Cesium.Math.toRadians(-90),
-            roll: 0,
-          },
+          orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
           duration,
         });
         return;
@@ -216,17 +329,12 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
       if (mode === 'top' || is2D) {
         viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
-          offset: new Cesium.HeadingPitchRange(
-            Cesium.Math.toRadians(0),
-            Cesium.Math.toRadians(-90),
-            baseRange * 1.15
-          ),
+          offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-90), baseRange * 1.15),
           duration,
         });
         return;
       }
 
-      // Tactical angled 3D view
       viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
         offset: new Cesium.HeadingPitchRange(
           Cesium.Math.toRadians(22),
@@ -236,13 +344,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         duration,
       });
     },
-    [accuracyM, stopOrbit, targetLat, targetLng]
+    [accuracyM, releaseCamera, targetLat, targetLng]
   );
 
   const toggleOrbit = useCallback(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium || targetLat === null || targetLng === null) return;
+    if (!viewer || viewer.isDestroyed() || !Cesium || targetLat === null || targetLng === null) return;
 
     if (viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D) {
       onViewModeChange?.('3d');
@@ -250,20 +358,20 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     }
 
     if (orbitActiveRef.current) {
-      stopOrbit();
+      releaseCamera();
       return;
     }
 
     orbitActiveRef.current = true;
     setOrbiting(true);
     const center = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0);
-    let heading = viewer.camera.heading;
+    let heading = Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0;
     const pitch = Cesium.Math.toRadians(-38);
     const range = Math.max(400, accuracyM * 22);
     let lastTs = performance.now();
 
     const onPreRender = () => {
-      if (!orbitActiveRef.current || !viewerRef.current) return;
+      if (!orbitActiveRef.current || !viewerRef.current || viewerRef.current.isDestroyed()) return;
       const now = performance.now();
       const dt = Math.min(0.1, (now - lastTs) / 1000);
       lastTs = now;
@@ -273,13 +381,74 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
     orbitListenerRef.current = onPreRender;
     viewer.scene.preRender.addEventListener(onPreRender);
-  }, [accuracyM, onViewModeChange, stopOrbit, targetLat, targetLng]);
+  }, [accuracyM, onViewModeChange, releaseCamera, targetLat, targetLng]);
+
+  // Free, safe vertical zoom slider (NO ESP32 lookAt lock — zooms straight in/out where you look!)
+  const applyZoomAltitude = useCallback(
+    (sliderVal: number) => {
+      setZoomSlider(sliderVal);
+      const viewer = viewerRef.current;
+      const Cesium = cesiumRef.current;
+      if (!viewer || viewer.isDestroyed() || !Cesium) return;
+      releaseCamera();
+
+      const desiredAlt = sliderToAlt(sliderVal);
+      const carto = viewer.camera.positionCartographic;
+      if (!carto || !Number.isFinite(carto.longitude) || !Number.isFinite(carto.latitude)) return;
+      const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+      const safePitch = is2D
+        ? Cesium.Math.toRadians(-90)
+        : Number.isFinite(viewer.camera.pitch)
+        ? Math.max(Cesium.Math.toRadians(-89.5), Math.min(Cesium.Math.toRadians(-10), viewer.camera.pitch))
+        : Cesium.Math.toRadians(-45);
+      const safeHeading = is2D ? 0 : Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0;
+
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, desiredAlt),
+        orientation: { heading: safeHeading, pitch: safePitch, roll: 0 },
+      });
+    },
+    [releaseCamera]
+  );
+
+  // One-click MapPin button: 5.0 s cinematic dive to ESP32 (65 m) ↔ full Earth (16,500 km)
+  const toggleLocationMaxZoom = useCallback(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || targetLat == null || targetLng == null) return;
+    releaseCamera();
+
+    const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+    const nextZoomIn = !locZoomMaxIn;
+    setLocZoomMaxIn(nextZoomIn);
+
+    if (nextZoomIn) {
+      const target = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0);
+      viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
+        offset: new Cesium.HeadingPitchRange(
+          is2D ? 0 : Cesium.Math.toRadians(18),
+          is2D ? Cesium.Math.toRadians(-90) : Cesium.Math.toRadians(-40),
+          65
+        ),
+        duration: 5.0,
+        easingFunction: Cesium.EasingFunction.SINUSOIDAL_IN_OUT,
+      });
+    } else {
+      viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 16500000),
+        orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+        duration: 5.0,
+        easingFunction: Cesium.EasingFunction.SINUSOIDAL_IN_OUT,
+      });
+    }
+  }, [locZoomMaxIn, releaseCamera, targetLat, targetLng]);
 
   // Initialize CesiumJS Viewer once
   useEffect(() => {
     let cancelled = false;
     let viewerInstance: any = null;
-    let moveEndUnsub: (() => void) | null = null;
+    let cleanupListeners: (() => void) | null = null;
+    const overlays = overlayLayersRef.current;
 
     const init = async () => {
       setLoadState('loading');
@@ -289,11 +458,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         if (cancelled || !containerRef.current) return;
         cesiumRef.current = Cesium;
 
-        // Disable default Ion token requirement (we supply free Esri/CARTO/OSM imagery directly)
         const ionToken = (import.meta.env.VITE_CESIUM_ION_TOKEN as string | undefined)?.trim();
-        if (ionToken) {
-          Cesium.Ion.defaultAccessToken = ionToken;
-        }
+        if (ionToken) Cesium.Ion.defaultAccessToken = ionToken;
 
         const viewer = new Cesium.Viewer(containerRef.current, {
           baseLayer: false,
@@ -310,46 +476,49 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           skyBox: false,
           shouldAnimate: true,
           requestRenderMode: false,
-          contextOptions: {
-            webgl: { alpha: false, antialias: true },
-          },
+          contextOptions: { webgl: { alpha: false, antialias: true } },
         });
 
         viewerInstance = viewer;
         viewerRef.current = viewer;
 
-        // Ocean-abyss space atmosphere matching WAVEGUARD palette
         viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#020611');
         viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#051226');
         viewer.scene.globe.enableLighting = false;
         viewer.scene.globe.showGroundAtmosphere = true;
-        viewer.scene.screenSpaceCameraController.minimumZoomDistance = 40;
-        viewer.scene.screenSpaceCameraController.maximumZoomDistance = 24000000;
+        viewer.scene.screenSpaceCameraController.minimumZoomDistance = MIN_ALT_M;
+        viewer.scene.screenSpaceCameraController.maximumZoomDistance = MAX_ALT_M;
 
-        // Initial imagery layer (Esri World Imagery satellite)
-        const layer = viewer.imageryLayers.addImageryProvider(createImageryProvider(Cesium, 'satellite'));
-        imageryLayerRef.current = layer;
+        imageryLayerRef.current = viewer.imageryLayers.addImageryProvider(
+          createImageryProvider(Cesium, 'satellite')
+        );
 
-        // Stop auto-orbit cleanly if user grabs or scrolls the globe
         const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
         handler.setInputAction(() => {
-          if (orbitActiveRef.current) stopOrbit();
+          if (orbitActiveRef.current) releaseCamera();
         }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
         handler.setInputAction(() => {
-          if (orbitActiveRef.current) stopOrbit();
+          if (orbitActiveRef.current) releaseCamera();
         }, Cesium.ScreenSpaceEventType.WHEEL);
-
-        // Also allow clicking another MySQL ESP32 marker on the globe to inspect/focus it
         handler.setInputAction((movement: any) => {
           const picked = viewer.scene.pick(movement.position);
-          if (picked && picked.id && picked.id.position) {
-            const pPos = picked.id.position.getValue(Cesium.JulianDate.now());
-            if (pPos) {
-              if (orbitActiveRef.current) stopOrbit();
+          if (!picked || !picked.id) return;
+          const pId = picked.id.properties?.portId?.getValue?.(Cesium.JulianDate.now());
+          if (pId) {
+            const match = MARITIME_PORTS.find((p) => p.id === pId);
+            if (match) selectPortRef.current(match);
+            return;
+          }
+          const entId = String(picked.id.id ?? '');
+          if (entId.startsWith('waveguard-pin-') || entId.startsWith('waveguard-other-')) {
+            const pPos = picked.id.position?.getValue?.(Cesium.JulianDate.now());
+            if (pPos && Number.isFinite(pPos.x) && Number.isFinite(pPos.y) && Number.isFinite(pPos.z)) {
+              releaseCamera();
+              const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
               viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(pPos, 1), {
                 offset: new Cesium.HeadingPitchRange(
-                  Cesium.Math.toRadians(20),
-                  Cesium.Math.toRadians(-42),
+                  is2D ? 0 : Cesium.Math.toRadians(20),
+                  is2D ? Cesium.Math.toRadians(-90) : Cesium.Math.toRadians(-42),
                   420
                 ),
                 duration: 1.4,
@@ -358,23 +527,35 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           }
         }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
+        const onRenderError = (_scene: any, err: unknown) => {
+          console.warn('Cesium render error recovered:', err);
+          if (!viewer.isDestroyed()) {
+            viewer.camera.cancelFlight?.();
+            viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+            viewer.scene.requestRender?.();
+          }
+        };
+        viewer.scene.renderError.addEventListener(onRenderError);
+
         let lastHudUpdate = 0;
         const updateHud = () => {
-          if (!viewerRef.current) return;
+          if (!viewerRef.current || viewerRef.current.isDestroyed()) return;
           const now = performance.now();
           if (now - lastHudUpdate < 100) return;
           lastHudUpdate = now;
           const carto = viewer.camera.positionCartographic;
-          if (!carto) return;
+          if (!carto || !Number.isFinite(carto.height)) return;
           setCamHud({
             alt: carto.height,
             lat: Cesium.Math.toDegrees(carto.latitude),
             lng: Cesium.Math.toDegrees(carto.longitude),
           });
+          setZoomSlider(altToSlider(carto.height));
         };
         viewer.camera.changed.addEventListener(updateHud);
-        moveEndUnsub = () => {
+        cleanupListeners = () => {
           viewer.camera.changed.removeEventListener(updateHud);
+          viewer.scene.renderError.removeEventListener(onRenderError);
           handler.destroy();
         };
 
@@ -387,60 +568,55 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       }
     };
 
-    init();
+    void init();
 
     return () => {
       cancelled = true;
       orbitActiveRef.current = false;
-      if (moveEndUnsub) moveEndUnsub();
-      if (viewerInstance && !viewerInstance.isDestroyed()) {
-        viewerInstance.destroy();
-      }
+      overlays.clear();
+      if (cleanupListeners) cleanupListeners();
+      if (viewerInstance && !viewerInstance.isDestroyed()) viewerInstance.destroy();
       viewerRef.current = null;
       imageryLayerRef.current = null;
       lastCoordKeyRef.current = '';
     };
-  }, [stopOrbit]);
+  }, [releaseCamera]);
 
-  // Swap imagery layer when user toggles SAT / DARK / MAP
+  // Base imagery switcher (SAT / DARK / MAP)
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium || loadState !== 'ready') return;
-    if (imageryLayerRef.current) {
-      viewer.imageryLayers.remove(imageryLayerRef.current, true);
-    }
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (imageryLayerRef.current) viewer.imageryLayers.remove(imageryLayerRef.current, true);
     imageryLayerRef.current = viewer.imageryLayers.addImageryProvider(
       createImageryProvider(Cesium, layerMode),
       0
     );
   }, [layerMode, loadState]);
 
-  // Populate ESP32 beacon, pulsing accuracy ellipse, vertical beam, history trail, and other MySQL pins
+  // Primary ESP32 pin, pulsing accuracy ring, 3D beam, trail & other MySQL pins
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium || loadState !== 'ready' || targetLat === null || targetLng === null) return;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready' || targetLat === null || targetLng === null) return;
 
     viewer.entities.removeAll();
-
     const startTime = performance.now();
     const pos = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0);
     const beamTopHeight = Math.max(120, Math.min(2500, accuracyM * 8));
 
-    // Pulsing uncertainty ellipse sized strictly to actual backend accuracy_m
     viewer.entities.add({
       id: `waveguard-acc-${deviceId}`,
       position: pos,
       ellipse: {
-        semiMinorAxis: new Cesium.CallbackProperty(() => {
-          const pulse = 1 + 0.08 * Math.sin(((performance.now() - startTime) / 1000) * 3.0);
-          return accuracyM * pulse;
-        }, false),
-        semiMajorAxis: new Cesium.CallbackProperty(() => {
-          const pulse = 1 + 0.08 * Math.sin(((performance.now() - startTime) / 1000) * 3.0);
-          return accuracyM * pulse;
-        }, false),
+        semiMinorAxis: new Cesium.CallbackProperty(
+          () => accuracyM * (1 + 0.08 * Math.sin(((performance.now() - startTime) / 1000) * 3.0)),
+          false
+        ),
+        semiMajorAxis: new Cesium.CallbackProperty(
+          () => accuracyM * (1 + 0.08 * Math.sin(((performance.now() - startTime) / 1000) * 3.0)),
+          false
+        ),
         material: Cesium.Color.fromCssColorString('#00E5FF').withAlpha(0.18),
         outline: true,
         outlineColor: Cesium.Color.fromCssColorString('#00E5FF').withAlpha(0.9),
@@ -449,7 +625,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       },
     });
 
-    // Outer tactical scan ring (2x radius, subtle dashed look via low alpha)
     viewer.entities.add({
       id: `waveguard-scan-${deviceId}`,
       position: pos,
@@ -464,7 +639,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       },
     });
 
-    // Vertical telemetry beam (3D mode) so target stands out from orbit
     viewer.entities.add({
       id: `waveguard-beam-${deviceId}`,
       show: viewMode === '3d',
@@ -485,7 +659,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       },
     });
 
-    // Primary ESP32 beacon marker + crisp label
     const sourceTag = latestLoc.source === 'MANUAL_REFERENCE' ? 'MANUAL REF' : latestLoc.source;
     viewer.entities.add({
       id: `waveguard-pin-${deviceId}`,
@@ -505,7 +678,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         outlineWidth: 3,
         style: Cesium.LabelStyle.FILL_AND_OUTLINE,
         showBackground: true,
-        backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.86),
+        backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.88),
         backgroundPadding: new Cesium.Cartesian2(8, 5),
         pixelOffset: new Cesium.Cartesian2(0, -34),
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
@@ -513,16 +686,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       },
     });
 
-    // History polyline trail only when multiple valid observations exist
     const validTrail = history
       .filter((h) => h.latitude !== null && h.longitude !== null)
       .slice()
       .reverse();
     if (validTrail.length >= 2) {
       const flat: number[] = [];
-      for (const pt of validTrail) {
-        flat.push(pt.longitude as number, pt.latitude as number, 3);
-      }
+      for (const pt of validTrail) flat.push(pt.longitude as number, pt.latitude as number, 3);
       viewer.entities.add({
         id: `waveguard-trail-${deviceId}`,
         polyline: {
@@ -533,7 +703,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       });
     }
 
-    // Plot other registered ESP32 devices from MySQL (excluding selected device)
     for (const dev of allDevices) {
       if (dev.device_id === deviceId) continue;
       const loc = dev.location;
@@ -553,7 +722,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           font: '600 10px Inter, sans-serif',
           fillColor: Cesium.Color.fromCssColorString('#FDE68A'),
           showBackground: true,
-          backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.78),
+          backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.82),
           backgroundPadding: new Cesium.Cartesian2(6, 3),
           pixelOffset: new Cesium.Cartesian2(0, -18),
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
@@ -562,20 +731,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       });
     }
 
-    // Fly smoothly into view when coordinates first load or change
     const coordKey = `${deviceId}:${targetLat.toFixed(6)}:${targetLng.toFixed(6)}:${accuracyM.toFixed(1)}`;
     if (lastCoordKeyRef.current !== coordKey) {
       const isInitial = lastCoordKeyRef.current === '';
       lastCoordKeyRef.current = coordKey;
-      // On initial mount start from high altitude and swoop in smoothly
       if (isInitial && viewMode === '3d') {
         viewer.camera.setView({
           destination: Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 350000),
-          orientation: {
-            heading: 0,
-            pitch: Cesium.Math.toRadians(-75),
-            roll: 0,
-          },
+          orientation: { heading: 0, pitch: Cesium.Math.toRadians(-75), roll: 0 },
         });
         window.setTimeout(() => flyToMode('tactical', 2.0), 120);
       } else {
@@ -584,11 +747,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     }
   }, [accuracyM, allDevices, deviceId, flyToMode, history, latestLoc.source, loadState, targetLat, targetLng, viewMode]);
 
-  // Morph smoothly between 3D Cesium Earth and 2D flat Cesium Earth map (same imagery & pins!)
+  // Smooth morph between 3D Cesium Earth and 2D flat Cesium Earth map
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium || loadState !== 'ready') return;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
 
     const beam = viewer.entities.getById(`waveguard-beam-${deviceId}`);
     if (beam) beam.show = viewMode === '3d';
@@ -596,7 +759,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     const desiredSceneMode = viewMode === '2d' ? Cesium.SceneMode.SCENE2D : Cesium.SceneMode.SCENE3D;
     if (viewer.scene.mode === desiredSceneMode) return;
 
-    stopOrbit();
+    releaseCamera();
     let handled = false;
     const onComplete = () => {
       if (handled) return;
@@ -605,57 +768,486 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       flyToMode(viewMode === '2d' ? 'top' : 'tactical', 0.9);
     };
     viewer.scene.morphComplete.addEventListener(onComplete);
-
-    if (viewMode === '2d') {
-      viewer.scene.morphTo2D(0.55);
-    } else {
-      viewer.scene.morphTo3D(0.55);
-    }
+    if (viewMode === '2d') viewer.scene.morphTo2D(0.55);
+    else viewer.scene.morphTo3D(0.55);
 
     return () => {
       viewer.scene.morphComplete.removeEventListener(onComplete);
     };
-  }, [deviceId, flyToMode, loadState, stopOrbit, viewMode]);
+  }, [deviceId, flyToMode, loadState, releaseCamera, viewMode]);
 
-  // Handle native Fullscreen API changes + force Cesium canvas resize
+  // Toggle any of the 21 WMS / XYZ / NOAA raster layers
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+
+    const desiredTileSet = new Set(
+      enabledLayerIds.filter((id) => {
+        const def = OCEAN_LAYER_CATALOG.find((l) => l.id === id);
+        return def && def.kind !== 'live_vector';
+      })
+    );
+
+    for (const [id, layerObj] of Array.from(overlayLayersRef.current.entries())) {
+      if (!desiredTileSet.has(id)) {
+        viewer.imageryLayers.remove(layerObj, true);
+        overlayLayersRef.current.delete(id);
+      }
+    }
+
+    let cancelled = false;
+    desiredTileSet.forEach((id) => {
+      if (overlayLayersRef.current.has(id)) return;
+      const def = OCEAN_LAYER_CATALOG.find((l) => l.id === id);
+      if (!def) return;
+
+      if (def.kind === 'wms' && def.url && def.wmsLayers) {
+        const added = viewer.imageryLayers.addImageryProvider(
+          new Cesium.WebMapServiceImageryProvider({
+            url: def.url,
+            layers: def.wmsLayers,
+            parameters: { transparent: 'true', format: 'image/png' },
+            credit: def.credit,
+          })
+        );
+        added.alpha = opacityRef.current;
+        overlayLayersRef.current.set(id, added);
+      } else if (def.kind === 'xyz' && def.url) {
+        const added = viewer.imageryLayers.addImageryProvider(
+          new Cesium.UrlTemplateImageryProvider({
+            url: def.url,
+            maximumLevel: def.maxLevel ?? 12,
+            credit: def.credit,
+          })
+        );
+        added.alpha = opacityRef.current;
+        overlayLayersRef.current.set(id, added);
+      } else if (def.kind === 'backend_raster') {
+        const ep = def.id === 'noaa_sst' ? 'temperature' : 'salinity';
+        const rKey: RasterLayerKey = def.id === 'noaa_sst' ? 'sst' : 'salinity';
+        fetch(`${OCEAN_API_BASE}/api/ocean/${ep}?lat_min=10.0&lat_max=16.0&lon_min=78.5&lon_max=85.5`)
+          .then((r) => r.json())
+          .then(async (data) => {
+            if (cancelled || !viewerRef.current || viewerRef.current.isDestroyed() || !data?.ok || !Array.isArray(data.points)) return;
+            const url = buildOceanGridCanvas(data.points as OceanGridPoint[], data.bbox as OceanBBox, rKey);
+            if (!url) return;
+            const rect = Cesium.Rectangle.fromDegrees(
+              data.bbox.lon_min,
+              data.bbox.lat_min,
+              data.bbox.lon_max,
+              data.bbox.lat_max
+            );
+            const provider = await Cesium.SingleTileImageryProvider.fromUrl(url, { rectangle: rect });
+            if (cancelled || !viewerRef.current || viewerRef.current.isDestroyed() || overlayLayersRef.current.has(id)) return;
+            const added = viewerRef.current.imageryLayers.addImageryProvider(provider);
+            added.alpha = opacityRef.current;
+            overlayLayersRef.current.set(id, added);
+          })
+          .catch(() => {});
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabledLayerIds, loadState]);
+
+  // Live Open-Meteo vector layers (Currents, Wave Height, Direction, Period)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (liveVectorDsRef.current) {
+      viewer.dataSources.remove(liveVectorDsRef.current, true);
+      liveVectorDsRef.current = null;
+    }
+
+    const showCur = enabledLayerIds.includes('live_currents');
+    const showHs = enabledLayerIds.includes('live_wave_height');
+    const showDir = enabledLayerIds.includes('live_wave_dir');
+    const showPer = enabledLayerIds.includes('live_wave_period');
+    if (!showCur && !showHs && !showDir && !showPer) return;
+
+    let aborted = false;
+    fetch(`${OCEAN_API_BASE}/api/ocean/currents?lat_min=10.5&lat_max=15.5&lon_min=79.5&lon_max=84.5&depth_m=0`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (aborted || !viewerRef.current || viewerRef.current.isDestroyed() || !data?.ok || !Array.isArray(data.vectors)) return;
+        const ds = new Cesium.CustomDataSource('waveguard-live-ocean-vectors');
+        for (const v of data.vectors) {
+          if (showCur && v.u_ms != null && v.v_ms != null) {
+            ds.entities.add({
+              position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, 80),
+              polyline: {
+                positions: Cesium.Cartesian3.fromDegreesArrayHeights([v.lon, v.lat, 80, v.lon + v.u_ms * 1.6, v.lat + v.v_ms * 1.6, 80]),
+                width: 3,
+                material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.fromCssColorString('#2DD4BF')),
+              },
+              label: {
+                text: `${(v.current_speed_ms ?? 0).toFixed(2)} m/s`,
+                font: '600 9px Inter, sans-serif',
+                fillColor: Cesium.Color.fromCssColorString('#99F6E4'),
+                showBackground: true,
+                backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.78),
+                backgroundPadding: new Cesium.Cartesian2(4, 2),
+                pixelOffset: new Cesium.Cartesian2(0, -10),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+              },
+            });
+          }
+          if (showDir && v.wave_direction_deg != null) {
+            const rad = Cesium.Math.toRadians(v.wave_direction_deg);
+            ds.entities.add({
+              polyline: {
+                positions: Cesium.Cartesian3.fromDegreesArrayHeights([
+                  v.lon,
+                  v.lat,
+                  100,
+                  v.lon + Math.sin(rad) * 0.42,
+                  v.lat + Math.cos(rad) * 0.42,
+                  100,
+                ]),
+                width: 3,
+                material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.fromCssColorString('#00E5FF')),
+              },
+            });
+          }
+          if (showHs && v.wave_height_m != null) {
+            const col = waveHeightColor(v.wave_height_m);
+            ds.entities.add({
+              position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, 120),
+              point: {
+                pixelSize: Math.max(10, Math.min(24, v.wave_height_m * 16)),
+                color: Cesium.Color.fromCssColorString(col).withAlpha(0.55),
+                outlineColor: Cesium.Color.fromCssColorString(col),
+                outlineWidth: 2,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+              },
+              label: {
+                text: `${v.wave_height_m.toFixed(2)}m`,
+                font: '700 9px Inter, sans-serif',
+                fillColor: Cesium.Color.WHITE,
+                showBackground: true,
+                backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.8),
+                backgroundPadding: new Cesium.Cartesian2(4, 2),
+                pixelOffset: new Cesium.Cartesian2(0, -16),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+              },
+            });
+          }
+          if (showPer && v.wave_period_s != null) {
+            ds.entities.add({
+              position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, 140),
+              label: {
+                text: `Tp ${v.wave_period_s.toFixed(1)}s`,
+                font: '700 9px Inter, sans-serif',
+                fillColor: Cesium.Color.fromCssColorString('#FDE68A'),
+                showBackground: true,
+                backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.82),
+                backgroundPadding: new Cesium.Cartesian2(4, 2),
+                pixelOffset: new Cesium.Cartesian2(0, 12),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+              },
+            });
+          }
+        }
+        viewerRef.current.dataSources.add(ds);
+        liveVectorDsRef.current = ds;
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+  }, [enabledLayerIds, loadState]);
+
+  // Illustrative Marine Life & Vessel
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready' || targetLat === null || targetLng === null) return;
+    if (marineDsRef.current) {
+      viewer.dataSources.remove(marineDsRef.current, true);
+      marineDsRef.current = null;
+    }
+    if (!showMarineLife && !showVessel) return;
+
+    const ds = new Cesium.CustomDataSource('waveguard-illustrative-marine');
+    const t0 = performance.now();
+
+    if (showMarineLife) {
+      for (let i = 0; i < 6; i++) {
+        const phase = (i / 6) * Math.PI * 2;
+        ds.entities.add({
+          position: new Cesium.CallbackProperty(() => {
+            const ang = phase + ((performance.now() - t0) / 1000) * 0.28;
+            return Cesium.Cartesian3.fromDegrees(targetLng + Math.cos(ang) * 0.00055, targetLat + Math.sin(ang) * 0.00042, 4);
+          }, false),
+          point: { pixelSize: 6, color: Cesium.Color.fromCssColorString('#34D399'), outlineColor: Cesium.Color.fromCssColorString('#030812'), outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+          label: i === 0 ? { text: 'Fish School (Illustrative)', font: '600 9px Inter, sans-serif', fillColor: Cesium.Color.fromCssColorString('#6EE7B7'), showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.75), backgroundPadding: new Cesium.Cartesian2(5, 2), pixelOffset: new Cesium.Cartesian2(0, -14), disableDepthTestDistance: Number.POSITIVE_INFINITY } : undefined,
+        });
+      }
+    }
+
+    if (showVessel) {
+      ds.entities.add({
+        position: new Cesium.CallbackProperty(() => {
+          const ang = ((performance.now() - t0) / 1000) * 0.09;
+          return Cesium.Cartesian3.fromDegrees(targetLng + Math.cos(ang) * 0.0018, targetLat + Math.sin(ang) * 0.0011, 8);
+        }, false),
+        point: { pixelSize: 10, color: Cesium.Color.fromCssColorString('#F59E0B'), outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        label: { text: 'Vessel (Illustrative — Not Live AIS)', font: '700 9px Inter, sans-serif', fillColor: Cesium.Color.fromCssColorString('#FDE68A'), showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.82), backgroundPadding: new Cesium.Cartesian2(6, 3), pixelOffset: new Cesium.Cartesian2(0, -16), disableDepthTestDistance: Number.POSITIVE_INFINITY },
+      });
+    }
+
+    viewer.dataSources.add(ds);
+    marineDsRef.current = ds;
+  }, [loadState, showMarineLife, showVessel, targetLat, targetLng]);
+
+  // Select port safely (works cleanly in both 2D & 3D, never deadlocks!)
+  const selectPort = useCallback(
+    (port: MaritimePort) => {
+      setSelectedPort(port);
+      setPortLoading(true);
+      const viewer = viewerRef.current;
+      const Cesium = cesiumRef.current;
+      if (viewer && !viewer.isDestroyed() && Cesium) {
+        releaseCamera();
+        const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(
+            is2D ? port.lon : port.lon + 0.08,
+            is2D ? port.lat : port.lat - 0.14,
+            is2D ? 55000 : 48000
+          ),
+          orientation: {
+            heading: is2D ? 0 : Cesium.Math.toRadians(-10),
+            pitch: is2D ? Cesium.Math.toRadians(-90) : Cesium.Math.toRadians(-52),
+            roll: 0,
+          },
+          duration: 1.6,
+        });
+      }
+      fetch(`${OCEAN_API_BASE}/api/ocean/waves?lat=${port.lat}&lon=${port.lon}&forecast_days=1`)
+        .then((r) => r.json())
+        .then((d) => setPortLiveWave(d?.ok && d.current ? (d.current as LivePortWave) : null))
+        .catch(() => setPortLiveWave(null))
+        .finally(() => setPortLoading(false));
+    },
+    [releaseCamera]
+  );
+
+  useEffect(() => {
+    selectPortRef.current = selectPort;
+  }, [selectPort]);
+
+  useEffect(() => {
+    if (!showPorts && !showWaveSim) return;
+    const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
+    const lon = selectedPort?.lon ?? targetLng ?? 80.2966;
+    let aborted = false;
+    fetch(`${OCEAN_API_BASE}/api/ocean/waves?lat=${lat}&lon=${lon}&forecast_days=1`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!aborted && d?.ok && d.current) setPortLiveWave(d.current as LivePortWave);
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+  }, [selectedPort, showPorts, showWaveSim, targetLat, targetLng]);
+
+  // 15 real maritime & WAVEGUARD test ports
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (portsDsRef.current) {
+      viewer.dataSources.remove(portsDsRef.current, true);
+      portsDsRef.current = null;
+    }
+    if (!showPorts) return;
+
+    const ds = new Cesium.CustomDataSource('waveguard-ports');
+    for (const port of MARITIME_PORTS) {
+      const isSel = selectedPort?.id === port.id;
+      ds.entities.add({
+        id: `port-${port.id}`,
+        position: Cesium.Cartesian3.fromDegrees(port.lon, port.lat, 35),
+        properties: { portId: port.id },
+        point: {
+          pixelSize: isSel ? 13 : 9,
+          color: Cesium.Color.fromCssColorString(isSel ? '#00E5FF' : '#F59E0B'),
+          outlineColor: Cesium.Color.WHITE,
+          outlineWidth: isSel ? 2.5 : 1.5,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: {
+          text: isSel ? `⚓ ${port.name} (${port.code})` : port.code,
+          font: isSel ? '700 11px Inter, sans-serif' : '600 9.5px Inter, sans-serif',
+          fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : '#FDE68A'),
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString(isSel ? '#06203A' : '#030812').withAlpha(0.88),
+          backgroundPadding: new Cesium.Cartesian2(6, 3),
+          pixelOffset: new Cesium.Cartesian2(0, -16),
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+    }
+    viewer.dataSources.add(ds);
+    portsDsRef.current = ds;
+  }, [loadState, selectedPort, showPorts]);
+
+  // Live animated wave crests on Cesium Earth
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (waveSimDsRef.current) {
+      viewer.dataSources.remove(waveSimDsRef.current, true);
+      waveSimDsRef.current = null;
+    }
+    if (!showWaveSim) return;
+
+    const centerLat = selectedPort?.lat ?? targetLat ?? 13.0844;
+    const centerLon = (selectedPort?.lon ?? targetLng ?? 80.2966) + 0.14;
+    const hs = wavePreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.6 : WAVE_PRESETS[wavePreset].hs;
+    const tp = wavePreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[wavePreset].tp;
+    const dirDeg = wavePreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[wavePreset].dir;
+
+    const waveCol = Cesium.Color.fromCssColorString(waveHeightColor(hs));
+    const rad = Cesium.Math.toRadians(dirDeg);
+    const dirX = Math.sin(rad);
+    const dirY = Math.cos(rad);
+    const perpX = -dirY;
+    const perpY = dirX;
+    const t0 = performance.now();
+    let pausedPhase = 0;
+
+    const ds = new Cesium.CustomDataSource('waveguard-wave-sim');
+    for (let i = 0; i < 9; i++) {
+      const baseFrac = i / 9;
+      ds.entities.add({
+        polyline: {
+          positions: new Cesium.CallbackProperty(() => {
+            if (waveSimPlaying) pausedPhase = ((performance.now() - t0) / 1000) / Math.max(2.5, tp * 0.55);
+            const frac = (baseFrac + pausedPhase) % 1;
+            const along = (frac - 0.5) * 0.34;
+            const cLon = centerLon + dirX * along;
+            const cLat = centerLat + dirY * along;
+            const h = 40 + Math.sin(frac * Math.PI) * hs * 160;
+            return Cesium.Cartesian3.fromDegreesArrayHeights([
+              cLon - perpX * 0.24,
+              cLat - perpY * 0.24,
+              h,
+              cLon,
+              cLat,
+              h * 1.25,
+              cLon + perpX * 0.24,
+              cLat + perpY * 0.24,
+              h,
+            ]);
+          }, false),
+          width: Math.max(2, Math.min(6, 1.8 + hs * 0.85)),
+          material: new Cesium.PolylineGlowMaterialProperty({
+            glowPower: Math.min(0.65, 0.2 + hs * 0.08),
+            color: waveCol.withAlpha(Math.min(0.92, 0.42 + hs * 0.09)),
+          }),
+        },
+      });
+    }
+
+    ds.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 45),
+      ellipse: {
+        semiMinorAxis: new Cesium.CallbackProperty(() => {
+          const p = waveSimPlaying ? (performance.now() - t0) / 1000 : 0;
+          return 1200 + hs * 650 + Math.sin((p * Math.PI * 2) / tp) * hs * 480;
+        }, false),
+        semiMajorAxis: new Cesium.CallbackProperty(() => {
+          const p = waveSimPlaying ? (performance.now() - t0) / 1000 : 0;
+          return 1200 + hs * 650 + Math.sin((p * Math.PI * 2) / tp) * hs * 480;
+        }, false),
+        material: waveCol.withAlpha(0.18),
+        outline: true,
+        outlineColor: waveCol.withAlpha(0.9),
+        outlineWidth: 2,
+        height: 30,
+      },
+      label: {
+        text: `WAVEGUARD BUOY\n${wavePreset === 'live' ? 'LIVE' : 'SIM'} Hs ${hs.toFixed(2)}m • Tp ${tp.toFixed(1)}s • ${dirDeg}°`,
+        font: '700 10px Inter, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        showBackground: true,
+        backgroundColor: Cesium.Color.fromCssColorString('#040B18').withAlpha(0.9),
+        backgroundPadding: new Cesium.Cartesian2(6, 4),
+        pixelOffset: new Cesium.Cartesian2(0, -18),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+
+    viewer.dataSources.add(ds);
+    waveSimDsRef.current = ds;
+  }, [loadState, portLiveWave, selectedPort, showWaveSim, targetLat, targetLng, wavePreset, waveSimPlaying]);
+
+  const toggleOceanLayer = useCallback(
+    (def: OceanTileLayerDef) => {
+      setEnabledLayerIds((prev) => {
+        if (prev.includes(def.id)) {
+          const next = prev.filter((x) => x !== def.id);
+          if (next.length === 0) {
+            setOceanLayerNote('');
+            setOceanLegend([]);
+          }
+          return next;
+        }
+        setOceanLayerNote(`${def.label} (${def.provider}): ${def.note}`);
+        if (def.legend) setOceanLegend(def.legend);
+        const viewer = viewerRef.current;
+        const Cesium = cesiumRef.current;
+        if (viewer && !viewer.isDestroyed() && Cesium && def.zoomHintAltM) {
+          const curAlt = viewer.camera.positionCartographic?.height ?? 500;
+          if (curAlt < def.zoomHintAltM * 0.25) {
+            releaseCamera();
+            const lon = def.kind === 'live_vector' || def.kind === 'backend_raster' ? 82.0 : targetLng ?? 82.0;
+            const lat = def.kind === 'live_vector' || def.kind === 'backend_raster' ? 13.0 : targetLat ?? 13.0;
+            viewer.camera.flyTo({
+              destination: Cesium.Cartesian3.fromDegrees(lon, lat, def.zoomHintAltM),
+              duration: 1.3,
+            });
+          }
+        }
+        return [...prev, def.id];
+      });
+    },
+    [releaseCamera, targetLat, targetLng]
+  );
+
   useEffect(() => {
     const onFsChange = () => {
       setFullscreen(document.fullscreenElement === wrapperRef.current);
       window.setTimeout(() => viewerRef.current?.resize(), 80);
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFsChange);
-    };
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
     const el = wrapperRef.current;
     if (!el) return;
     try {
-      if (document.fullscreenElement === el) {
-        await document.exitFullscreen();
-      } else {
-        await el.requestFullscreen();
-      }
+      if (document.fullscreenElement === el) await document.exitFullscreen();
+      else await el.requestFullscreen();
     } catch {
-      // Fallback: resize check only
       setFullscreen((v) => !v);
     }
     window.setTimeout(() => viewerRef.current?.resize(), 90);
   }, []);
 
-  const handleZoom = (direction: 'in' | 'out') => {
-    const viewer = viewerRef.current;
-    if (!viewer) return;
-    if (orbitActiveRef.current) stopOrbit();
-    const height = Math.max(40, viewer.camera.positionCartographic?.height ?? 500);
-    const amount = height * 0.42;
-    if (direction === 'in') {
-      viewer.camera.zoomIn(Math.min(amount, height - 35));
-    } else {
-      viewer.camera.zoomOut(amount);
-    }
+  const handleZoomStep = (direction: 'in' | 'out') => {
+    applyZoomAltitude(Math.max(0, Math.min(100, zoomSlider + (direction === 'in' ? 8 : -8))));
   };
 
   return (
@@ -666,12 +1258,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         fullscreen ? 'w-screen h-screen rounded-none border-none' : 'h-[540px] sm:h-[620px]'
       )}
     >
-      {/* CesiumJS Mount */}
       <div ref={containerRef} className="w-full h-full cesium-waveguard-host" />
-
-      {/* Subtle Vignette + Center Reticle */}
-      <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_60px_rgba(2,6,17,0.68)]" />
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-25">
+      <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_60px_rgba(2,6,17,0.65)]" />
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-20">
         <div className="w-12 h-12 border border-primary/60 rounded-full relative">
           <div className="absolute top-1/2 -left-3 w-2.5 h-[1px] bg-primary" />
           <div className="absolute top-1/2 -right-3 w-2.5 h-[1px] bg-primary" />
@@ -680,14 +1269,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </div>
       </div>
 
-      {/* Top-left Feed Status & Imagery Switcher */}
+      {/* Top-left Feed Status & 25-Layer Ocean Panel */}
       <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-1.5 pointer-events-none">
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-primary/40 px-2.5 py-1 text-[10px] font-mono font-bold text-primary">
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#040B18]/95 border border-primary/45 px-2.5 py-1 text-[10px] font-mono font-bold text-primary shadow-lg">
             <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
             {viewMode === '2d' ? '2D • CESIUM' : '3D • CESIUM'}
           </span>
-          <div className="inline-flex rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border p-0.5 text-[10px] font-mono">
+          <div className="inline-flex rounded-lg bg-[#040B18]/95 border border-border p-0.5 text-[10px] font-mono shadow-lg">
             {([
               ['satellite', 'SAT'],
               ['dark', 'DARK'],
@@ -699,54 +1288,210 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                 onClick={() => setLayerMode(key)}
                 className={cn(
                   'px-2 py-0.5 rounded-md font-bold transition-colors flex items-center gap-1',
-                  layerMode === key
-                    ? 'bg-primary text-[#030A14]'
-                    : 'text-slate-300 hover:text-white'
+                  layerMode === key ? 'bg-primary text-[#030A14]' : 'text-slate-300 hover:text-white'
                 )}
-                title={`Switch to ${label} imagery`}
               >
                 {key === 'satellite' && <Layers size={10} />}
                 {label}
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setShowOceanPanel((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showOceanPanel ? 'bg-ocean-teal text-[#030A14] border-ocean-teal' : 'bg-[#040B18]/95 text-teal-200 border-primary/40 hover:border-ocean-teal'
+            )}
+          >
+            <Waves size={12} />
+            OCEAN LAYERS ({enabledLayerIds.length}/{OCEAN_LAYER_CATALOG.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowWaveSim((v) => {
+                const next = !v;
+                if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
+                  releaseCamera();
+                  const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
+                  const lon = (selectedPort?.lon ?? targetLng ?? 80.2966) + 0.14;
+                  const is2D = viewModeRef.current === '2d' || viewerRef.current.scene.mode === cesiumRef.current.SceneMode.SCENE2D;
+                  viewerRef.current.camera.flyTo({
+                    destination: cesiumRef.current.Cartesian3.fromDegrees(lon, is2D ? lat : lat - 0.18, 52000),
+                    orientation: { heading: 0, pitch: cesiumRef.current.Math.toRadians(is2D ? -90 : -52), roll: 0 },
+                    duration: 1.3,
+                  });
+                }
+                return next;
+              });
+            }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showWaveSim ? 'bg-primary text-[#030A14] border-primary' : 'bg-[#040B18]/95 text-sky-200 border-primary/40 hover:border-primary'
+            )}
+          >
+            WAVE SIM
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPorts((v) => {
+                const next = !v;
+                if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
+                  releaseCamera();
+                  viewerRef.current.camera.flyTo({
+                    destination: cesiumRef.current.Cartesian3.fromDegrees(80.6, 13.0, 1400000),
+                    duration: 1.3,
+                  });
+                }
+                return next;
+              });
+            }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showPorts ? 'bg-amber-400 text-[#030A14] border-amber-400' : 'bg-[#040B18]/95 text-amber-200 border-amber-400/40 hover:border-amber-400'
+            )}
+          >
+            PORTS ({MARITIME_PORTS.length})
+          </button>
         </div>
+
         {isStale && (
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-warning/45 px-2.5 py-1 text-[10px] font-semibold text-warning">
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#040B18]/95 border border-warning/50 px-2.5 py-1 text-[10px] font-semibold text-warning shadow-lg">
             Last known estimate (stale)
           </span>
+        )}
+
+        {showOceanPanel && (
+          <div className="pointer-events-auto mt-1 w-[290px] max-h-[430px] flex flex-col rounded-xl bg-[#040B18]/97 border border-primary/45 text-[11px] shadow-2xl overflow-hidden">
+            <div className="p-2.5 border-b border-slate-800 space-y-2 shrink-0 bg-[#050E1E]">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-primary uppercase tracking-wider text-[10px]">
+                  25 Free Sea &amp; Ocean Layers
+                </span>
+                <div className="flex items-center gap-2">
+                  {enabledLayerIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEnabledLayerIds([]);
+                        setOceanLayerNote('');
+                        setOceanLegend([]);
+                      }}
+                      className="text-[10px] font-mono text-amber-300 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setShowOceanPanel(false)} className="text-slate-400 hover:text-white" aria-label="Close ocean layers">
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+              <div className="relative">
+                <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={layerSearch}
+                  onChange={(e) => setLayerSearch(e.target.value)}
+                  placeholder="Filter waves, bathymetry, temp..."
+                  className="w-full rounded-lg bg-[#091529] border border-slate-700 pl-7 pr-2 py-1 text-[10px] text-white placeholder:text-slate-500 focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between text-[9px] font-mono text-slate-300 mb-0.5">
+                  <span>OVERLAY OPACITY</span>
+                  <span className="text-primary font-bold">{Math.round(oceanOpacity * 100)}%</span>
+                </div>
+                <input type="range" min={0.15} max={1} step={0.05} value={oceanOpacity} onChange={(e) => setOceanOpacity(Number(e.target.value))} className="w-full accent-primary cursor-pointer" />
+              </div>
+            </div>
+
+            <div className="overflow-y-auto p-2.5 space-y-3 flex-1">
+              {OCEAN_LAYER_GROUPS.map((group) => {
+                const items = filteredCatalog.filter((l) => l.group === group);
+                if (items.length === 0) return null;
+                return (
+                  <div key={group} className="space-y-1">
+                    <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-sky-300/90 border-b border-slate-800/80 pb-0.5">
+                      {group} ({items.length})
+                    </div>
+                    {items.map((def) => {
+                      const active = enabledLayerIds.includes(def.id);
+                      return (
+                        <label
+                          key={def.id}
+                          className={cn(
+                            'flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 cursor-pointer transition-colors border',
+                            active ? 'bg-primary/15 border-primary/45 text-white' : 'border-transparent hover:bg-white/5 text-slate-200'
+                          )}
+                          title={def.note}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[10.5px] font-semibold leading-tight truncate">{def.label}</div>
+                            <div className="text-[9px] font-mono text-slate-400 truncate">{def.provider}</div>
+                          </div>
+                          <input type="checkbox" checked={active} onChange={() => toggleOceanLayer(def)} className="accent-primary h-3.5 w-3.5 shrink-0 cursor-pointer" />
+                        </label>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+
+              <div className="space-y-1 border-t border-slate-800 pt-2">
+                <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-amber-300/90">
+                  Environmental (Illustrative)
+                </div>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10.5px] text-emerald-300">
+                  <span>Marine Life (Fish School)</span>
+                  <input type="checkbox" checked={showMarineLife} onChange={(e) => setShowMarineLife(e.target.checked)} className="accent-emerald-400 h-3.5 w-3.5" />
+                </label>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10.5px] text-amber-300">
+                  <span>Vessel (Not Live AIS)</span>
+                  <input type="checkbox" checked={showVessel} onChange={(e) => setShowVessel(e.target.checked)} className="accent-amber-400 h-3.5 w-3.5" />
+                </label>
+              </div>
+            </div>
+
+            {(oceanLegend.length > 0 || oceanLayerNote) && (
+              <div className="p-2.5 border-t border-slate-800 bg-[#050E1E] space-y-1.5 shrink-0">
+                {oceanLegend.length > 0 && (
+                  <div className="space-y-0.5">
+                    <div className="flex gap-0.5 h-2 rounded overflow-hidden">
+                      {oceanLegend.map((item) => (
+                        <div key={item.label} className="flex-1" style={{ backgroundColor: item.color }} />
+                      ))}
+                    </div>
+                    <div className="flex justify-between text-[8px] font-mono text-slate-400">
+                      {oceanLegend.map((item) => (
+                        <span key={item.label}>{item.label}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {oceanLayerNote && <p className="text-[9px] text-slate-300 leading-snug">{oceanLayerNote}</p>}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
       {/* Top-right Camera Presets */}
       <div className="absolute top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1 pointer-events-auto">
         {viewMode === '3d' && (
-          <button
-            type="button"
-            onClick={() => flyToMode('tactical')}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 px-2 py-1 text-[10px] font-mono font-bold text-white"
-            title="Angled tactical view"
-          >
-            <Target size={11} className="text-primary" />
+          <button type="button" onClick={() => flyToMode('tactical')} className="inline-flex items-center gap-1 rounded-lg bg-[#040B18]/95 border border-border hover:border-primary/50 px-2 py-1 text-[10px] font-mono font-bold text-white shadow-lg">
+            <Target size={11} />
             TACTICAL
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => flyToMode('top')}
-          className="inline-flex items-center gap-1 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 px-2 py-1 text-[10px] font-mono font-bold text-white"
-          title="Vertical top-down satellite view"
-        >
-          <Compass size={11} className="text-primary" />
+        <button type="button" onClick={() => flyToMode('top')} className="inline-flex items-center gap-1 rounded-lg bg-[#040B18]/95 border border-border hover:border-primary/50 px-2 py-1 text-[10px] font-mono font-bold text-white shadow-lg">
+          <Compass size={11} />
           TOP
         </button>
-        <button
-          type="button"
-          onClick={() => flyToMode('global')}
-          className="inline-flex items-center gap-1 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 px-2 py-1 text-[10px] font-mono font-bold text-white"
-          title="Global Earth view"
-        >
-          <Globe size={11} className="text-primary" />
+        <button type="button" onClick={() => flyToMode('global')} className="inline-flex items-center gap-1 rounded-lg bg-[#040B18]/95 border border-border hover:border-primary/50 px-2 py-1 text-[10px] font-mono font-bold text-white shadow-lg">
+          <Globe size={11} />
           EARTH
         </button>
         {viewMode === '3d' && (
@@ -754,95 +1499,147 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             type="button"
             onClick={toggleOrbit}
             className={cn(
-              'inline-flex items-center gap-1 rounded-lg backdrop-blur-md border px-2 py-1 text-[10px] font-mono font-bold transition-colors',
-              orbiting
-                ? 'bg-primary text-[#030A14] border-primary'
-                : 'bg-[#030812]/88 text-white border-border hover:border-primary/50'
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              orbiting ? 'bg-primary text-[#030A14] border-primary' : 'bg-[#040B18]/95 text-white border-border hover:border-primary/50'
             )}
-            title="Toggle 360° cinematic orbit"
           >
             <Orbit size={11} />
             {orbiting ? 'ORBIT ON' : 'ORBIT'}
           </button>
         )}
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          className="inline-flex items-center justify-center rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 p-1.5 text-white"
-          title={fullscreen ? 'Exit fullscreen (ESC)' : 'Expand fullscreen'}
-        >
+        <button type="button" onClick={toggleFullscreen} className="inline-flex items-center justify-center rounded-lg bg-[#040B18]/95 border border-border hover:border-primary/50 p-1.5 text-white shadow-lg" title={fullscreen ? 'Exit fullscreen (ESC)' : 'Expand fullscreen'}>
           {fullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
         </button>
       </div>
 
-      {/* Right-edge Compact Zoom Controls */}
-      <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 pointer-events-auto">
-        <button
-          type="button"
-          onClick={() => handleZoom('in')}
-          className="h-7 w-7 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 text-primary flex items-center justify-center font-bold"
-          title="Zoom in"
-        >
+      {/* Right-edge Free Vertical Zoom Bar + MapPin Max Zoom Toggle (5.0 s) */}
+      <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2 rounded-2xl bg-[#040B18]/95 border border-primary/40 py-2.5 px-1.5 w-[44px] shadow-2xl pointer-events-auto">
+        <span className="text-[8px] font-mono font-bold uppercase tracking-wider text-primary">Zoom</span>
+        <button type="button" onClick={() => handleZoomStep('in')} className="h-7 w-7 rounded-lg bg-[#091529] border border-primary/40 hover:bg-primary/20 text-primary flex items-center justify-center" title="Zoom in">
           <Plus size={13} />
         </button>
-        <button
-          type="button"
-          onClick={() => handleZoom('out')}
-          className="h-7 w-7 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 text-primary flex items-center justify-center font-bold"
-          title="Zoom out"
-        >
+        <div className="h-[140px] w-7 flex items-center justify-center">
+          <input type="range" min={0} max={100} step={1} value={zoomSlider} onChange={(e) => applyZoomAltitude(Number(e.target.value))} aria-label="Vertical map zoom slider" className="cesium-zoom-slider" />
+        </div>
+        <button type="button" onClick={() => handleZoomStep('out')} className="h-7 w-7 rounded-lg bg-[#091529] border border-primary/40 hover:bg-primary/20 text-primary flex items-center justify-center" title="Zoom out">
           <Minus size={13} />
         </button>
+        <span className="text-[8px] font-mono font-bold text-slate-200 tabular-nums text-center leading-tight">{formatAltitude(camHud.alt)}</span>
         <button
           type="button"
-          onClick={() => flyToMode('tactical')}
-          className="h-7 w-7 rounded-lg bg-[#030812]/88 backdrop-blur-md border border-border hover:border-primary/50 text-slate-300 hover:text-white flex items-center justify-center"
-          title="Re-center on ESP32"
+          onClick={toggleLocationMaxZoom}
+          className={cn(
+            'h-7 w-7 rounded-lg border flex items-center justify-center transition-colors',
+            locZoomMaxIn ? 'bg-primary text-[#030A14] border-primary' : 'bg-[#091529] border-cyan-400/50 hover:bg-primary/20 text-primary'
+          )}
+          title={locZoomMaxIn ? 'Zoom OUT max (full Earth — 5s)' : 'Zoom IN max to ESP32 location (5s)'}
+          aria-label={locZoomMaxIn ? 'Zoom out max to full Earth' : 'Zoom in max to ESP32 location'}
         >
+          <MapPin size={15} />
+        </button>
+        <button type="button" onClick={() => flyToMode('tactical')} className="h-7 w-7 rounded-lg bg-[#091529] border border-slate-700 hover:border-primary/50 text-slate-200 hover:text-primary flex items-center justify-center" title="Reset camera on target">
           <RotateCcw size={12} />
         </button>
       </div>
 
-      {/* Bottom-left Telemetry Readout */}
-      <div className="absolute bottom-7 left-3 z-20 rounded-lg bg-[#030812]/85 backdrop-blur-md border border-border px-2.5 py-1 text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5 pointer-events-none">
-        <span>
-          <strong className="text-primary">TGT</strong> {targetLat?.toFixed(6)}, {targetLng?.toFixed(6)}
-        </span>
-        <span>
-          <strong className="text-primary">CAM ALT</strong> {formatAltitude(camHud.alt)}
-        </span>
-        <span>
-          <strong className="text-teal-300">ERR</strong> ±{accuracyM.toFixed(1)} m
-        </span>
-      </div>
+      {/* Live Wave Simulation & Selected Port Card */}
+      {(showWaveSim || (showPorts && selectedPort)) && (
+        <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
+          {showPorts && selectedPort && (
+            <div className="rounded-xl bg-[#040B18]/96 border border-amber-400/45 p-2.5 text-[10px] font-mono shadow-2xl space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[9px] text-amber-300 uppercase font-bold">{selectedPort.code} • {selectedPort.basin}</span>
+                  <div className="text-xs font-bold text-white leading-tight">{selectedPort.name}</div>
+                </div>
+                <select
+                  value={selectedPort.id}
+                  onChange={(e) => {
+                    const p = MARITIME_PORTS.find((x) => x.id === e.target.value);
+                    if (p) selectPort(p);
+                  }}
+                  aria-label="Select maritime port"
+                  className="rounded-md bg-[#091529] border border-slate-700 px-1.5 py-0.5 text-[9.5px] text-white max-w-[110px]"
+                >
+                  {MARITIME_PORTS.map((p) => (
+                    <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[9px] text-slate-400 leading-snug">{selectedPort.role}</p>
+              <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-800 text-center">
+                <div className="rounded bg-[#091529] py-1">
+                  <div className="text-[8px] text-slate-400">WAVE Hs</div>
+                  <div className="text-primary font-bold">{portLoading ? '...' : portLiveWave?.significant_wave_height_m != null ? `${portLiveWave.significant_wave_height_m.toFixed(2)}m` : '—'}</div>
+                </div>
+                <div className="rounded bg-[#091529] py-1">
+                  <div className="text-[8px] text-slate-400">PERIOD Tp</div>
+                  <div className="text-sky-300 font-bold">{portLiveWave?.wave_period_s != null ? `${portLiveWave.wave_period_s.toFixed(1)}s` : '—'}</div>
+                </div>
+                <div className="rounded bg-[#091529] py-1">
+                  <div className="text-[8px] text-slate-400">CURRENT</div>
+                  <div className="text-teal-300 font-bold">{portLiveWave?.current_speed_ms != null ? `${portLiveWave.current_speed_ms.toFixed(2)}m/s` : '—'}</div>
+                </div>
+              </div>
+              <div className="text-[8.5px] text-slate-400">Live wave/current forecast via Open-Meteo Marine (not AIS vessel traffic)</div>
+            </div>
+          )}
 
-      {/* Loading Overlay */}
-      {loadState === 'loading' && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-[#020611]/95">
-          <Loader2 size={24} className="text-primary animate-spin" />
-          <p className="text-xs font-mono font-semibold text-white">
-            Initializing CesiumJS 3D Earth...
-          </p>
-          <p className="text-[10px] font-mono text-slate-400">
-            Loading Cesium v{CESIUM_VERSION} &amp; Esri World Imagery
-          </p>
+          {showWaveSim && (
+            <div className="rounded-xl bg-[#040B18]/96 border border-primary/45 p-2 text-[10px] font-mono shadow-2xl space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-primary">WAVE SIM • {wavePreset === 'live' ? 'LIVE DATA' : `SIMULATED (${WAVE_PRESETS[wavePreset].label})`}</span>
+                <button type="button" onClick={() => setWaveSimPlaying((v) => !v)} className="rounded bg-primary/20 border border-primary/45 px-1.5 py-0.5 text-[9px] font-bold text-primary">
+                  {waveSimPlaying ? 'PAUSE' : 'PLAY'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(['live', 'calm', 'moderate', 'rough', 'extreme', 'surge'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setWavePreset(k)}
+                    className={cn(
+                      'rounded px-1.5 py-0.5 text-[9px] font-bold border uppercase',
+                      wavePreset === k
+                        ? k === 'extreme' || k === 'surge' ? 'bg-danger text-white border-danger' : 'bg-primary text-[#030A14] border-primary'
+                        : 'bg-[#091529] text-slate-300 border-slate-700 hover:border-primary/45'
+                    )}
+                  >
+                    {k === 'live' ? 'LIVE' : WAVE_PRESETS[k].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Offline / Error Fallback */}
+      {/* Bottom-left Telemetry Readout */}
+      <div className="absolute bottom-7 left-3 z-20 rounded-lg bg-[#040B18]/92 border border-border px-2.5 py-1 text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5 pointer-events-none shadow-lg">
+        <span><strong className="text-primary">TGT</strong> {targetLat?.toFixed(6)}, {targetLng?.toFixed(6)}</span>
+        <span><strong className="text-primary">CAM ALT</strong> {formatAltitude(camHud.alt)}</span>
+        <span><strong className="text-teal-300">ERR</strong> ±{accuracyM.toFixed(1)} m</span>
+        <span><strong className="text-sky-300">LAYERS</strong> {enabledLayerIds.length}</span>
+      </div>
+
+      {loadState === 'loading' && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-[#020611]/95">
+          <Loader2 size={24} className="animate-spin" />
+          <p className="text-xs font-mono font-semibold text-white">Initializing CesiumJS Earth...</p>
+          <p className="text-[10px] font-mono text-slate-400">Loading Cesium v{CESIUM_VERSION} &amp; Esri World Imagery</p>
+        </div>
+      )}
+
       {loadState === 'error' && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#020611]/96">
-          <Globe size={28} className="text-warning" />
+          <Globe size={28} />
           <div className="space-y-1 max-w-sm">
             <p className="text-sm font-bold text-white">CesiumJS 3D Earth Unavailable</p>
             <p className="text-xs text-slate-300">{errorMsg}</p>
           </div>
           {onFallbackTo2D && (
-            <button
-              type="button"
-              onClick={onFallbackTo2D}
-              className="rounded-xl bg-primary px-4 py-1.5 text-xs font-bold text-[#030A14] hover:bg-primary-hover"
-            >
+            <button type="button" onClick={onFallbackTo2D} className="rounded-xl bg-primary px-4 py-1.5 text-xs font-bold text-[#030A14] hover:bg-primary-hover">
               Switch to 2D Radar
             </button>
           )}

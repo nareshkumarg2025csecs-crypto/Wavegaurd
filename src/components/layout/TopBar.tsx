@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, LogOut, Menu, Search, User, Wifi, WifiOff } from 'lucide-react';
+import { ChevronDown, LogOut, Menu, Search, User, Wifi, WifiOff } from '../ui/FlatIcons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useWaveGuard } from '../../contexts/WaveGuardContext';
 import { cn } from '../../lib/utils';
@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search telemetry, alerts, notes..."
+            placeholder="Search telemetry, alerts, reports..."
             className="w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 py-2 text-sm text-heading placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none transition-colors"
           />
         </div>

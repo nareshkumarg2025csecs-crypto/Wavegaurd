@@ -21,7 +21,7 @@ import {
   Waves,
   Wifi,
   Zap,
-} from 'lucide-react';
+} from '../components/ui/FlatIcons';
 import {
   Bar,
   BarChart,
@@ -1092,7 +1092,7 @@ export const DashboardPage: React.FC = () => {
         {/* Quick Notes Panel */}
         <Card
           className="lg:col-span-4"
-          title="Quick Notes"
+          title="Quick Report"
           subtitle="Lab observations & sensor snapshots"
           action={
             <div className="flex items-center gap-2">
@@ -1174,7 +1174,7 @@ export const DashboardPage: React.FC = () => {
           {recentNotes.length === 0 ? (
             <EmptyState
               icon={NotebookPen}
-              title="No notes yet"
+              title="No report entries yet"
               description="Capture observations and sensor snapshots during tank testing."
             />
           ) : (

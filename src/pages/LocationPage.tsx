@@ -12,7 +12,7 @@ import {
   Usb,
   Wifi,
   WifiOff,
-} from 'lucide-react';
+} from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { CesiumGodEyeMap, type GlobalDevicePin } from '../components/CesiumGodEyeMap';
 import { useWaveGuard } from '../contexts/WaveGuardContext';

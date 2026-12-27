@@ -12,6 +12,7 @@ import { NotesPage } from './pages/NotesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AboutPage } from './pages/AboutPage';
 import { LocationPage } from './pages/LocationPage';
+import { OceanDataPage } from './pages/OceanDataPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -47,6 +48,7 @@ export function App() {
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/location" element={<LocationPage />} />
+              <Route path="/ocean" element={<OceanDataPage />} />
               <Route path="/notes" element={<NotesPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/about" element={<AboutPage />} />
