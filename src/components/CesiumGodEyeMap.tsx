@@ -40,11 +40,54 @@ const OCEAN_API_BASE =
   (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
   'http://localhost:8008';
 
-// Safe vertical zoom bounds (meters)
-const MIN_ALT_M = 40;
+// Safe zoom bounds (meters) — keeps Esri/CARTO/OSM satellite tiles crisp and prevents black void clipping
+const MIN_ALT_M = 220;
 const MAX_ALT_M = 18000000;
 const LOG_MIN = Math.log10(MIN_ALT_M);
 const LOG_MAX = Math.log10(MAX_ALT_M);
+
+/**
+ * Exact 3D ellipsoid camera pose looking strictly at (latDeg, lonDeg) from rangeM at pitchDeg.
+ * Uses Cesium ENU frame matrix (ZERO flat-earth latOffsetDeg drift at ANY altitude up to 18,000 km).
+ */
+function computeLookDestination(
+  Cesium: any,
+  latDeg: number,
+  lonDeg: number,
+  rangeM: number,
+  pitchDeg: number,
+  headingRad = 0
+) {
+  const safeRange = Math.max(MIN_ALT_M, Math.min(MAX_ALT_M, rangeM));
+  // Smoothly go straight nadir (-90°) above 45 km so the Earth ALWAYS stays dead-center under '+'
+  const blend = Math.max(0, Math.min(1, (Math.log10(safeRange) - 3.9) / 0.9));
+  const clampedPitchDeg = Math.max(-90, Math.min(-22, pitchDeg));
+  const finalPitchDeg = clampedPitchDeg * (1 - blend) + -90 * blend;
+
+  if (finalPitchDeg <= -88.5) {
+    return {
+      destination: Cesium.Cartesian3.fromDegrees(lonDeg, latDeg, safeRange),
+      orientation: { heading: headingRad, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+    };
+  }
+
+  const target = Cesium.Cartesian3.fromDegrees(lonDeg, latDeg, 0);
+  const enu = Cesium.Transforms.eastNorthUpToFixedFrame(target);
+  const elevRad = Cesium.Math.toRadians(-finalPitchDeg);
+  const horiz = safeRange * Math.cos(elevRad);
+  const vert = Math.max(MIN_ALT_M, safeRange * Math.sin(elevRad));
+  // Position south-opposite heading in ENU frame so camera looks straight at target
+  const localPos = new Cesium.Cartesian3(
+    -Math.sin(headingRad) * horiz,
+    -Math.cos(headingRad) * horiz,
+    vert
+  );
+  const destination = Cesium.Matrix4.multiplyByPoint(enu, localPos, new Cesium.Cartesian3());
+  return {
+    destination,
+    orientation: { heading: headingRad, pitch: Cesium.Math.toRadians(finalPitchDeg), roll: 0 },
+  };
+}
 
 function altToSlider(altM: number): number {
   const clamped = Math.max(MIN_ALT_M, Math.min(MAX_ALT_M, Number.isFinite(altM) ? altM : 500));
@@ -192,8 +235,18 @@ function createImageryProvider(Cesium: any, mode: LayerMode) {
   });
 }
 
+/** Compute a safe maximum (least-steep) pitch angle so the Earth NEVER drops below the horizon when zooming out (Google Earth style). */
+function safePitchDegForAlt(altM: number, currentPitchDeg: number): number {
+  // Smoothly ramp pitch toward -90° (straight down at Earth center) between 15 km and 600 km
+  const t = Math.max(0, Math.min(1, (Math.log10(Math.max(220, altM)) - 4.18) / 1.6));
+  const maxAllowed = -22 * (1 - t) + -90 * t; // e.g., at 18,000 km -> strictly -90°
+  const clampedCur = Number.isFinite(currentPitchDeg) ? currentPitchDeg : -45;
+  return Math.max(-90, Math.min(maxAllowed, clampedCur));
+}
+
 function formatAltitude(meters: number): string {
   if (!Number.isFinite(meters) || meters < 0) return '—';
+  if (meters >= 1000000) return `${(meters / 1000000).toFixed(1)}M m`;
   if (meters >= 1000) return `${(meters / 1000).toFixed(meters >= 100000 ? 0 : 1)} km`;
   return `${meters.toFixed(0)} m`;
 }
@@ -234,6 +287,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const opacityRef = useRef<number>(0.72);
   const viewModeRef = useRef<'3d' | '2d'>(viewMode);
   const selectPortRef = useRef<(port: MaritimePort) => void>(() => {});
+  const sliderAnchorRef = useRef<{ lat: number; lng: number; heading: number; pitchDeg: number } | null>(null);
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -264,6 +318,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     lat: latestLoc.latitude ?? 0,
     lng: latestLoc.longitude ?? 0,
   });
+  const [aimCoords, setAimCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
     opacityRef.current = oceanOpacity;
@@ -313,9 +368,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       const Cesium = cesiumRef.current;
       if (!viewer || viewer.isDestroyed() || !Cesium || targetLat === null || targetLng === null) return;
       releaseCamera();
+      setLocZoomMaxIn(false);
 
-      const target = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0);
-      const baseRange = Math.max(420, accuracyM * 24);
+      const baseRange = Math.max(480, accuracyM * 26);
       const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
 
       if (mode === 'global') {
@@ -327,22 +382,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         return;
       }
 
-      if (mode === 'top' || is2D) {
-        viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
-          offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-90), baseRange * 1.15),
-          duration,
-        });
-        return;
-      }
-
-      viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
-        offset: new Cesium.HeadingPitchRange(
-          Cesium.Math.toRadians(22),
-          Cesium.Math.toRadians(-42),
-          baseRange
-        ),
-        duration,
-      });
+      const camPose = computeLookDestination(
+        Cesium,
+        targetLat,
+        targetLng,
+        mode === 'top' || is2D ? baseRange * 1.15 : baseRange,
+        mode === 'top' || is2D ? -90 : -45
+      );
+      viewer.camera.flyTo({ ...camPose, duration });
     },
     [accuracyM, releaseCamera, targetLat, targetLng]
   );
@@ -383,35 +430,89 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     viewer.scene.preRender.addEventListener(onPreRender);
   }, [accuracyM, onViewModeChange, releaseCamera, targetLat, targetLng]);
 
-  // Free, safe vertical zoom slider (NO ESP32 lookAt lock — zooms straight in/out where you look!)
+  // Capture the EXACT ground point under '+' ONCE when user begins dragging the zoom bar
+  const captureSliderAnchor = useCallback(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium) return;
+    const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+    const canvas = viewer.scene.canvas as HTMLCanvasElement;
+    const centerPx = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
+    const hit = viewer.camera.pickEllipsoid(centerPx, viewer.scene.globe.ellipsoid);
+
+    let lat: number | null = null;
+    let lng: number | null = null;
+    if (hit && Number.isFinite(hit.x) && Number.isFinite(hit.y) && Number.isFinite(hit.z)) {
+      const c = Cesium.Cartographic.fromCartesian(hit);
+      if (c && Number.isFinite(c.latitude) && Number.isFinite(c.longitude)) {
+        lat = Cesium.Math.toDegrees(c.latitude);
+        lng = Cesium.Math.toDegrees(c.longitude);
+      }
+    }
+    if (lat === null || lng === null) {
+      if (targetLat !== null && targetLng !== null) {
+        lat = targetLat;
+        lng = targetLng;
+      } else {
+        const fc = viewer.camera.positionCartographic;
+        if (fc && Number.isFinite(fc.latitude) && Number.isFinite(fc.longitude)) {
+          lat = Cesium.Math.toDegrees(fc.latitude);
+          lng = Cesium.Math.toDegrees(fc.longitude);
+        }
+      }
+    }
+    if (lat === null || lng === null) return;
+    sliderAnchorRef.current = {
+      lat,
+      lng,
+      heading: is2D ? 0 : Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0,
+      pitchDeg: is2D
+        ? -90
+        : Number.isFinite(viewer.camera.pitch)
+        ? Math.max(-90, Math.min(-22, Cesium.Math.toDegrees(viewer.camera.pitch)))
+        : -45,
+    };
+  }, [targetLat, targetLng]);
+
+  const releaseSliderAnchor = useCallback(() => {
+    sliderAnchorRef.current = null;
+  }, []);
+
+  // Zoom IN/OUT pinned strictly to the captured anchor under '+' for the ENTIRE drag (ZERO drift!)
   const applyZoomAltitude = useCallback(
     (sliderVal: number) => {
       setZoomSlider(sliderVal);
+      setLocZoomMaxIn(false);
       const viewer = viewerRef.current;
       const Cesium = cesiumRef.current;
       if (!viewer || viewer.isDestroyed() || !Cesium) return;
       releaseCamera();
 
-      const desiredAlt = sliderToAlt(sliderVal);
-      const carto = viewer.camera.positionCartographic;
-      if (!carto || !Number.isFinite(carto.longitude) || !Number.isFinite(carto.latitude)) return;
-      const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
-      const safePitch = is2D
-        ? Cesium.Math.toRadians(-90)
-        : Number.isFinite(viewer.camera.pitch)
-        ? Math.max(Cesium.Math.toRadians(-89.5), Math.min(Cesium.Math.toRadians(-10), viewer.camera.pitch))
-        : Cesium.Math.toRadians(-45);
-      const safeHeading = is2D ? 0 : Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0;
+      if (!sliderAnchorRef.current) {
+        captureSliderAnchor();
+      }
+      const anchor = sliderAnchorRef.current;
+      if (!anchor) return;
 
-      viewer.camera.setView({
-        destination: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, desiredAlt),
-        orientation: { heading: safeHeading, pitch: safePitch, roll: 0 },
-      });
+      const desiredDist = sliderToAlt(sliderVal);
+      const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+      const nextPitchDeg = is2D ? -90 : safePitchDegForAlt(desiredDist, anchor.pitchDeg);
+
+      const camPose = computeLookDestination(
+        Cesium,
+        anchor.lat,
+        anchor.lng,
+        desiredDist,
+        nextPitchDeg,
+        anchor.heading
+      );
+      viewer.camera.setView(camPose);
     },
-    [releaseCamera]
+    [captureSliderAnchor, releaseCamera]
   );
 
-  // One-click MapPin button: 5.0 s cinematic dive to ESP32 (65 m) ↔ full Earth (16,500 km)
+  // One-click MapPin button: 5.0 s cinematic dive to ESP32 (safe 260 m altitude) ↔ full Earth (16,500 km)
+  // Uses explicit computeLookDestination (NEVER flyToBoundingSphere radius=1) so camera can never flip black!
   const toggleLocationMaxZoom = useCallback(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
@@ -423,13 +524,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     setLocZoomMaxIn(nextZoomIn);
 
     if (nextZoomIn) {
-      const target = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0);
-      viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 1), {
-        offset: new Cesium.HeadingPitchRange(
-          is2D ? 0 : Cesium.Math.toRadians(18),
-          is2D ? Cesium.Math.toRadians(-90) : Cesium.Math.toRadians(-40),
-          65
-        ),
+      const camPose = computeLookDestination(Cesium, targetLat, targetLng, 320, is2D ? -90 : -45);
+      viewer.camera.flyTo({
+        ...camPose,
         duration: 5.0,
         easingFunction: Cesium.EasingFunction.SINUSOIDAL_IN_OUT,
       });
@@ -483,11 +580,94 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         viewerRef.current = viewer;
 
         viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#020611');
-        viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#051226');
+        viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#08203E');
         viewer.scene.globe.enableLighting = false;
         viewer.scene.globe.showGroundAtmosphere = true;
-        viewer.scene.screenSpaceCameraController.minimumZoomDistance = MIN_ALT_M;
-        viewer.scene.screenSpaceCameraController.maximumZoomDistance = MAX_ALT_M;
+
+        // Configure intuitive multi-finger / trackpad gestures
+        const ctrl = viewer.scene.screenSpaceCameraController;
+        ctrl.minimumZoomDistance = MIN_ALT_M;
+        ctrl.maximumZoomDistance = MAX_ALT_M;
+        ctrl.enableZoom = true;
+        ctrl.enableRotate = true;
+        ctrl.enableTilt = true;
+        // 2-finger pinch + trackpad 2-finger scroll zooms smoothly in/out
+        ctrl.zoomEventTypes = [Cesium.CameraEventType.WHEEL, Cesium.CameraEventType.PINCH];
+        // Right-drag / middle-drag / Ctrl-drag tilts 3D view cleanly
+        ctrl.tiltEventTypes = [
+          Cesium.CameraEventType.RIGHT_DRAG,
+          Cesium.CameraEventType.MIDDLE_DRAG,
+          { eventType: Cesium.CameraEventType.LEFT_DRAG, modifier: Cesium.KeyboardEventModifier.CTRL },
+        ];
+
+        // Custom 2-finger pinch zoom & 3-finger Earth rotation for touchscreens / multi-touch pads
+        const canvas = viewer.scene.canvas as HTMLCanvasElement;
+        canvas.style.touchAction = 'none';
+        let lastPinchDist: number | null = null;
+        let lastThreeCenter: { x: number; y: number } | null = null;
+
+        const onTouchStart = (ev: TouchEvent) => {
+          if (ev.touches.length === 2) {
+            const dx = ev.touches[0].clientX - ev.touches[1].clientX;
+            const dy = ev.touches[0].clientY - ev.touches[1].clientY;
+            lastPinchDist = Math.hypot(dx, dy);
+            lastThreeCenter = null;
+            releaseCamera();
+          } else if (ev.touches.length === 3) {
+            lastThreeCenter = {
+              x: (ev.touches[0].clientX + ev.touches[1].clientX + ev.touches[2].clientX) / 3,
+              y: (ev.touches[0].clientY + ev.touches[1].clientY + ev.touches[2].clientY) / 3,
+            };
+            lastPinchDist = null;
+            releaseCamera();
+            ctrl.enableRotate = false;
+          }
+        };
+
+        const onTouchMove = (ev: TouchEvent) => {
+          if (viewer.isDestroyed()) return;
+          if (ev.touches.length === 2 && lastPinchDist !== null) {
+            ev.preventDefault();
+            const dx = ev.touches[0].clientX - ev.touches[1].clientX;
+            const dy = ev.touches[0].clientY - ev.touches[1].clientY;
+            const dist = Math.hypot(dx, dy);
+            const delta = dist - lastPinchDist;
+            lastPinchDist = dist;
+            const h = Math.max(MIN_ALT_M, viewer.camera.positionCartographic?.height ?? 1000);
+            const step = Math.max(20, h * 0.008) * delta;
+            if (delta > 0) viewer.camera.zoomIn(Math.min(step, h - MIN_ALT_M));
+            else if (delta < 0) viewer.camera.zoomOut(Math.abs(step));
+          } else if (ev.touches.length === 3 && lastThreeCenter !== null) {
+            ev.preventDefault();
+            const cx = (ev.touches[0].clientX + ev.touches[1].clientX + ev.touches[2].clientX) / 3;
+            const cy = (ev.touches[0].clientY + ev.touches[1].clientY + ev.touches[2].clientY) / 3;
+            const dx = cx - lastThreeCenter.x;
+            const dy = cy - lastThreeCenter.y;
+            lastThreeCenter = { x: cx, y: cy };
+            const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+            if (is2D) {
+              viewer.camera.moveRight(-dx * 80);
+              viewer.camera.moveUp(dy * 80);
+            } else {
+              const rate = 0.0055;
+              viewer.camera.rotateLeft(dx * rate);
+              viewer.camera.rotateUp(dy * rate);
+            }
+          }
+        };
+
+        const onTouchEnd = (ev: TouchEvent) => {
+          if (ev.touches.length < 2) lastPinchDist = null;
+          if (ev.touches.length < 3) {
+            lastThreeCenter = null;
+            ctrl.enableRotate = true;
+          }
+        };
+
+        canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+        canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+        canvas.addEventListener('touchend', onTouchEnd);
+        canvas.addEventListener('touchcancel', onTouchEnd);
 
         imageryLayerRef.current = viewer.imageryLayers.addImageryProvider(
           createImageryProvider(Cesium, 'satellite')
@@ -514,15 +694,19 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             const pPos = picked.id.position?.getValue?.(Cesium.JulianDate.now());
             if (pPos && Number.isFinite(pPos.x) && Number.isFinite(pPos.y) && Number.isFinite(pPos.z)) {
               releaseCamera();
-              const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
-              viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(pPos, 1), {
-                offset: new Cesium.HeadingPitchRange(
-                  is2D ? 0 : Cesium.Math.toRadians(20),
-                  is2D ? Cesium.Math.toRadians(-90) : Cesium.Math.toRadians(-42),
-                  420
-                ),
-                duration: 1.4,
-              });
+              setLocZoomMaxIn(false);
+              const carto = Cesium.Cartographic.fromCartesian(pPos);
+              if (carto) {
+                const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+                const camPose = computeLookDestination(
+                  Cesium,
+                  Cesium.Math.toDegrees(carto.latitude),
+                  Cesium.Math.toDegrees(carto.longitude),
+                  480,
+                  is2D ? -90 : -45
+                );
+                viewer.camera.flyTo({ ...camPose, duration: 1.4 });
+              }
             }
           }
         }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
@@ -551,11 +735,29 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             lng: Cesium.Math.toDegrees(carto.longitude),
           });
           setZoomSlider(altToSlider(carto.height));
+          // Update exact lat/lng under the tiny center '+' crosshair
+          const cPx = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
+          const aimHit = viewer.camera.pickEllipsoid(cPx, viewer.scene.globe.ellipsoid);
+          if (aimHit) {
+            const aimCarto = Cesium.Cartographic.fromCartesian(aimHit);
+            if (aimCarto && Number.isFinite(aimCarto.latitude) && Number.isFinite(aimCarto.longitude)) {
+              setAimCoords({
+                lat: Cesium.Math.toDegrees(aimCarto.latitude),
+                lng: Cesium.Math.toDegrees(aimCarto.longitude),
+              });
+            }
+          } else {
+            setAimCoords(null);
+          }
         };
         viewer.camera.changed.addEventListener(updateHud);
         cleanupListeners = () => {
           viewer.camera.changed.removeEventListener(updateHud);
           viewer.scene.renderError.removeEventListener(onRenderError);
+          canvas.removeEventListener('touchstart', onTouchStart);
+          canvas.removeEventListener('touchmove', onTouchMove);
+          canvas.removeEventListener('touchend', onTouchEnd);
+          canvas.removeEventListener('touchcancel', onTouchEnd);
           handler.destroy();
         };
 
@@ -1004,29 +1206,25 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     marineDsRef.current = ds;
   }, [loadState, showMarineLife, showVessel, targetLat, targetLng]);
 
-  // Select port safely (works cleanly in both 2D & 3D, never deadlocks!)
+  // Select port safely (works cleanly in both 2D & 3D, resets MapPin zoom lock, NEVER black-screens!)
   const selectPort = useCallback(
     (port: MaritimePort) => {
       setSelectedPort(port);
+      setLocZoomMaxIn(false);
       setPortLoading(true);
       const viewer = viewerRef.current;
       const Cesium = cesiumRef.current;
       if (viewer && !viewer.isDestroyed() && Cesium) {
         releaseCamera();
         const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
-        viewer.camera.flyTo({
-          destination: Cesium.Cartesian3.fromDegrees(
-            is2D ? port.lon : port.lon + 0.08,
-            is2D ? port.lat : port.lat - 0.14,
-            is2D ? 55000 : 48000
-          ),
-          orientation: {
-            heading: is2D ? 0 : Cesium.Math.toRadians(-10),
-            pitch: is2D ? Cesium.Math.toRadians(-90) : Cesium.Math.toRadians(-52),
-            roll: 0,
-          },
-          duration: 1.6,
-        });
+        const camPose = computeLookDestination(
+          Cesium,
+          port.lat,
+          port.lon,
+          is2D ? 60000 : 54000,
+          is2D ? -90 : -52
+        );
+        viewer.camera.flyTo({ ...camPose, duration: 1.6 });
       }
       fetch(`${OCEAN_API_BASE}/api/ocean/waves?lat=${port.lat}&lon=${port.lon}&forecast_days=1`)
         .then((r) => r.json())
@@ -1092,6 +1290,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           pixelOffset: new Cesium.Cartesian2(0, -16),
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: isSel
+            ? new Cesium.DistanceDisplayCondition(0, 12000000)
+            : new Cesium.DistanceDisplayCondition(0, 4500000),
         },
       });
     }
@@ -1185,6 +1386,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         pixelOffset: new Cesium.Cartesian2(0, -18),
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 2200000),
       },
     });
 
@@ -1247,7 +1449,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   }, []);
 
   const handleZoomStep = (direction: 'in' | 'out') => {
+    captureSliderAnchor();
     applyZoomAltitude(Math.max(0, Math.min(100, zoomSlider + (direction === 'in' ? 8 : -8))));
+    releaseSliderAnchor();
   };
 
   return (
@@ -1260,12 +1464,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     >
       <div ref={containerRef} className="w-full h-full cesium-waveguard-host" />
       <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_60px_rgba(2,6,17,0.65)]" />
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-20">
-        <div className="w-12 h-12 border border-primary/60 rounded-full relative">
-          <div className="absolute top-1/2 -left-3 w-2.5 h-[1px] bg-primary" />
-          <div className="absolute top-1/2 -right-3 w-2.5 h-[1px] bg-primary" />
-          <div className="absolute -top-3 left-1/2 h-2.5 w-[1px] bg-primary" />
-          <div className="absolute -bottom-3 left-1/2 h-2.5 w-[1px] bg-primary" />
+      {/* Tiny razor-sharp center '+' aim crosshair (exact point for zoom & coordinates) */}
+      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+        <div
+          className="relative h-3.5 w-3.5"
+          style={{ filter: 'drop-shadow(0 0 2px rgba(0,0,0,0.95)) drop-shadow(0 0 4px rgba(0,229,255,0.65))' }}
+        >
+          <div className="absolute left-0 right-0 top-1/2 h-[1.5px] -translate-y-1/2 rounded-full bg-[#00E5FF]" />
+          <div className="absolute bottom-0 top-0 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full bg-[#00E5FF]" />
         </div>
       </div>
 
@@ -1513,18 +1719,33 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       </div>
 
       {/* Right-edge Free Vertical Zoom Bar + MapPin Max Zoom Toggle (5.0 s) */}
-      <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2 rounded-2xl bg-[#040B18]/95 border border-primary/40 py-2.5 px-1.5 w-[44px] shadow-2xl pointer-events-auto">
+      <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2 rounded-2xl bg-[#040B18]/95 border border-primary/40 py-2.5 px-1.5 w-[50px] shadow-2xl pointer-events-auto">
         <span className="text-[8px] font-mono font-bold uppercase tracking-wider text-primary">Zoom</span>
         <button type="button" onClick={() => handleZoomStep('in')} className="h-7 w-7 rounded-lg bg-[#091529] border border-primary/40 hover:bg-primary/20 text-primary flex items-center justify-center" title="Zoom in">
           <Plus size={13} />
         </button>
         <div className="h-[140px] w-7 flex items-center justify-center">
-          <input type="range" min={0} max={100} step={1} value={zoomSlider} onChange={(e) => applyZoomAltitude(Number(e.target.value))} aria-label="Vertical map zoom slider" className="cesium-zoom-slider" />
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={0.5}
+            value={zoomSlider}
+            onPointerDown={captureSliderAnchor}
+            onPointerUp={releaseSliderAnchor}
+            onPointerCancel={releaseSliderAnchor}
+            onTouchStart={captureSliderAnchor}
+            onTouchEnd={releaseSliderAnchor}
+            onMouseLeave={releaseSliderAnchor}
+            onChange={(e) => applyZoomAltitude(Number(e.target.value))}
+            aria-label="Vertical map zoom slider"
+            className="cesium-zoom-slider"
+          />
         </div>
         <button type="button" onClick={() => handleZoomStep('out')} className="h-7 w-7 rounded-lg bg-[#091529] border border-primary/40 hover:bg-primary/20 text-primary flex items-center justify-center" title="Zoom out">
           <Minus size={13} />
         </button>
-        <span className="text-[8px] font-mono font-bold text-slate-200 tabular-nums text-center leading-tight">{formatAltitude(camHud.alt)}</span>
+        <span className="text-[8px] font-mono font-bold text-slate-200 tabular-nums text-center whitespace-nowrap">{formatAltitude(camHud.alt)}</span>
         <button
           type="button"
           onClick={toggleLocationMaxZoom}
@@ -1617,10 +1838,15 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
       {/* Bottom-left Telemetry Readout */}
       <div className="absolute bottom-7 left-3 z-20 rounded-lg bg-[#040B18]/92 border border-border px-2.5 py-1 text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5 pointer-events-none shadow-lg">
-        <span><strong className="text-primary">TGT</strong> {targetLat?.toFixed(6)}, {targetLng?.toFixed(6)}</span>
-        <span><strong className="text-primary">CAM ALT</strong> {formatAltitude(camHud.alt)}</span>
+        <span>
+          <strong className="text-primary">+ AIM</strong>{' '}
+          {aimCoords ? `${aimCoords.lat.toFixed(5)}, ${aimCoords.lng.toFixed(5)}` : '—'}
+        </span>
+        <span><strong className="text-primary">TGT</strong> {targetLat?.toFixed(5)}, {targetLng?.toFixed(5)}</span>
+        <span><strong className="text-primary">ALT</strong> {formatAltitude(camHud.alt)}</span>
         <span><strong className="text-teal-300">ERR</strong> ±{accuracyM.toFixed(1)} m</span>
         <span><strong className="text-sky-300">LAYERS</strong> {enabledLayerIds.length}</span>
+        <span className="text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
 
       {loadState === 'loading' && (
