@@ -5,13 +5,29 @@
 @layer base {
   html {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #F7F9FC;
-    color: #52647A;
+    background-color: #030812;
+    color: #E2E8F0;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #030812;
+    background-image:
+      /* Theme 3 Aurora Mint/Teal top horizon wash */
+      radial-gradient(ellipse 70% 40% at 48% -8%, rgba(45, 212, 191, 0.14), transparent 65%),
+      /* Theme 1 Electric Cyan bioluminescence */
+      radial-gradient(ellipse 46% 34% at 92% 16%, rgba(0, 229, 255, 0.12), transparent 60%),
+      /* Theme 3/4 Trench Royal Blue & Indigo deep corners */
+      radial-gradient(ellipse 48% 36% at 8% 85%, rgba(59, 130, 246, 0.11), transparent 62%),
+      radial-gradient(ellipse 35% 30% at 82% 90%, rgba(167, 139, 250, 0.08), transparent 65%);
+    background-attachment: fixed;
+    min-height: 100vh;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Manrope', 'Inter', system-ui, sans-serif;
-    color: #142B4A;
+    color: #FFFFFF;
   }
 }
 
@@ -19,18 +35,120 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle custom scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Naval sonar coordinate grid */
+.mc-grid {
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.065) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.065) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+
+/* Blended Deep-Abyss Frosted Liquid Glass */
+.liquid-glass {
+  position: relative;
+  background: linear-gradient(
+    145deg,
+    rgba(9, 22, 38, 0.88) 0%,
+    rgba(5, 12, 23, 0.93) 100%
+  );
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  box-shadow:
+    0 14px 40px -14px rgba(0, 4, 14, 0.92),
+    inset 0 1px 0 rgba(186, 230, 253, 0.12);
+  transition: border-color 0.24s ease, box-shadow 0.24s ease, transform 0.22s ease-out;
+  overflow: hidden;
 }
-::-webkit-scrollbar-thumb {
-  background: #D5DFEC;
-  border-radius: 9999px;
+
+/* Bioluminescent cursor-tracking specular spotlight */
+.liquid-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(0, 229, 255, 0.15),
+    rgba(45, 212, 191, 0.08) 32%,
+    rgba(167, 139, 250, 0.04) 55%,
+    transparent 74%
+  );
+  transition: opacity 0.25s ease;
+  z-index: 0;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #B8C7DB;
+
+/* Diagonal ocean caustic sheen on hover */
+.liquid-glass::after {
+  content: '';
+  position: absolute;
+  top: -60%;
+  left: -130%;
+  width: 60%;
+  height: 220%;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(125, 211, 252, 0.075) 50%,
+    transparent 65%
+  );
+  transform: rotate(12deg);
+  transition: left 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 0;
 }
+
+.liquid-glass:hover {
+  border-color: rgba(0, 229, 255, 0.44);
+  box-shadow:
+    0 20px 48px -14px rgba(0, 4, 14, 0.96),
+    0 0 28px -10px rgba(0, 229, 255, 0.38),
+    inset 0 1px 0 rgba(186, 230, 253, 0.22);
+}
+
+.liquid-glass:hover::before { opacity: 1; }
+.liquid-glass:hover::after { left: 170%; }
+
+.liquid-glass-tilt {
+  transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  will-change: transform;
+}
+
+@keyframes mc-orb-drift-a {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(40px, 24px) scale(1.1); }
+}
+@keyframes mc-orb-drift-b {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-34px, -22px) scale(1.06); }
+}
+.mc-orb-a { animation: mc-orb-drift-a 16s ease-in-out infinite; }
+.mc-orb-b { animation: mc-orb-drift-b 20s ease-in-out infinite; }
+
+@keyframes mc-radar-sweep {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.mc-radar-sweep {
+  animation: mc-radar-sweep 9s linear infinite;
+}
+
+@keyframes mc-pulse-ring {
+  0% { transform: scale(0.75); opacity: 0.8; }
+  100% { transform: scale(2.15); opacity: 0; }
+}
+.mc-pulse-ring {
+  animation: mc-pulse-ring 2.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-orb-a, .mc-orb-b, .mc-radar-sweep, .mc-pulse-ring { animation: none; }
+  .liquid-glass-tilt { transform: none !important; }
+}
+
+/* Deep ocean scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #030812; }
+::-webkit-scrollbar-thumb { background: #173049; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #00E5FF; }

@@ -53,21 +53,21 @@ export const WavePowerChart: React.FC<WavePowerChartProps> = ({
         <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
           <defs>
             <linearGradient id="waveAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#1769D2" stopOpacity={0.22} />
-              <stop offset="95%" stopColor="#1769D2" stopOpacity={0.01} />
+              <stop offset="5%" stopColor="#00E5FF" stopOpacity={0.32} />
+              <stop offset="95%" stopColor="#0EA5E9" stopOpacity={0.01} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#E5EBF3" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#173049" vertical={false} />
           <XAxis
             dataKey="timeLabel"
-            tick={{ fontSize: 11, fill: '#7B8CA1' }}
+            tick={{ fontSize: 10, fill: '#94A3B8' }}
             tickLine={false}
-            axisLine={{ stroke: '#E5EBF3' }}
+            axisLine={{ stroke: '#173049' }}
             minTickGap={28}
           />
           <YAxis
             yAxisId="left"
-            tick={{ fontSize: 11, fill: '#7B8CA1' }}
+            tick={{ fontSize: 10, fill: '#00E5FF' }}
             tickLine={false}
             axisLine={false}
             unit=" cm"
@@ -75,28 +75,29 @@ export const WavePowerChart: React.FC<WavePowerChartProps> = ({
           <YAxis
             yAxisId="right"
             orientation="right"
-            tick={{ fontSize: 11, fill: '#7B8CA1' }}
+            tick={{ fontSize: 10, fill: '#2DD4BF' }}
             tickLine={false}
             axisLine={false}
             unit=" W"
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: '#FFFFFF',
-              borderColor: '#E5EBF3',
+              backgroundColor: '#07111F',
+              borderColor: '#1E4668',
               borderRadius: '12px',
               fontSize: '12px',
-              boxShadow: '0 4px 16px -2px rgba(20, 43, 74, 0.08)',
+              color: '#FFFFFF',
+              boxShadow: '0 12px 32px -8px rgba(0, 4, 14, 0.9)',
             }}
-            labelStyle={{ color: '#142B4A', fontWeight: 600, marginBottom: 4 }}
+            labelStyle={{ color: '#FFFFFF', fontWeight: 600, marginBottom: 4 }}
           />
           <Area
             yAxisId="left"
             type="monotone"
             dataKey="wave_height_cm"
             name="Wave Height (cm)"
-            stroke="#1769D2"
-            strokeWidth={2}
+            stroke="#00E5FF"
+            strokeWidth={2.2}
             fill="url(#waveAreaGrad)"
             isAnimationActive={false}
           />
@@ -105,8 +106,8 @@ export const WavePowerChart: React.FC<WavePowerChartProps> = ({
             type="monotone"
             dataKey="power_w"
             name="Power (W)"
-            stroke="#159B72"
-            strokeWidth={2}
+            stroke="#2DD4BF"
+            strokeWidth={2.2}
             dot={false}
             isAnimationActive={false}
           />

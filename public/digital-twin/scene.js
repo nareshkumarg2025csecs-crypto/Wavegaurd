@@ -907,45 +907,192 @@
     }
     oceanEnvGroup.add(lightRaysGroup);
 
-    // Marine Life Group (Fish Schools + Distant Kelp)
+    // Marine Life Group (Fish Schools + Distant Kelp + Glowing Coral)
     marineLifeGroup = new THREE.Group();
     oceanEnvGroup.add(marineLifeGroup);
     buildFishSchools();
     buildDistantKelp();
+    buildCoralReef();
+
+    // Scenic Distant Island with Glowing Lighthouse + Aurora Horizon
+    buildLighthouseIsland();
+    buildAuroraSky();
 
     // Marine Vessel (Research Ship)
     buildMarineShip();
   }
 
+  let lighthouseBeamMesh = null;
+  let auroraMesh = null;
+
+  function buildLighthouseIsland() {
+    const islandGroup = new THREE.Group();
+    islandGroup.name = 'Scenic_Island';
+    islandGroup.position.set(16, -0.4, -38);
+
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92, metalness: 0.06 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.85, metalness: 0.02 });
+
+    // Sculpted main rocky cliff mass + mossy summit
+    const mainCliff = new THREE.Mesh(new THREE.ConeGeometry(13.5, 9.2, 9), rockMat);
+    mainCliff.scale.set(1.45, 0.95, 0.85);
+    mainCliff.position.set(0, 2.2, 0);
+    islandGroup.add(mainCliff);
+
+    const summit = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 10.6, 2.6, 9), grassMat);
+    summit.scale.set(1.35, 1, 0.78);
+    summit.position.set(-0.5, 5.2, 0);
+    islandGroup.add(summit);
+
+    // Companion flank ridge / rocky islet
+    const islet = new THREE.Mesh(new THREE.ConeGeometry(7.2, 4.6, 8), rockMat);
+    islet.scale.set(1.2, 0.9, 0.8);
+    islet.position.set(-15.5, 1.1, 4.5);
+    islandGroup.add(islet);
+
+    // White & red striped coastal lighthouse tower (inspired by Theme 2!)
+    const lh = new THREE.Group();
+    lh.position.set(2.2, 6.2, 0.5);
+    const towerW = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.95, 5.2, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 })
+    );
+    towerW.position.y = 2.6;
+    lh.add(towerW);
+    const stripeR = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.82, 1.25, 12),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 })
+    );
+    stripeR.position.y = 2.5;
+    lh.add(stripeR);
+    const lanternCap = new THREE.Mesh(
+      new THREE.ConeGeometry(0.7, 0.9, 10),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+    );
+    lanternCap.position.y = 5.95;
+    lh.add(lanternCap);
+    const beaconBulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    beaconBulb.position.y = 5.35;
+    lh.add(beaconBulb);
+
+    // Rotating volumetric amber beacon light beam!
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.18,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beamGeo = new THREE.ConeGeometry(3.2, 19, 16, 1, true);
+    beamGeo.rotateZ(Math.PI / 2);
+    beamGeo.translate(9.5, 0, 0);
+    lighthouseBeamMesh = new THREE.Mesh(beamGeo, beamMat);
+    lighthouseBeamMesh.position.y = 5.35;
+    lh.add(lighthouseBeamMesh);
+    islandGroup.add(lh);
+
+    // Stylized coastal pine/palm trees on the island ridge
+    const treeMat = new THREE.MeshStandardMaterial({ color: 0x115e59, roughness: 0.8 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+    [[-4.8, 6.2, 0.8], [-2.8, 6.5, -1.2], [-6.5, 5.5, 1.5], [5.8, 5.2, 1.0], [7.2, 4.4, -0.6]].forEach(([tx, ty, tz]) => {
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.4, 6), trunkMat);
+      tr.position.set(tx, ty + 0.4, tz);
+      islandGroup.add(tr);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 7), treeMat);
+      crown.position.set(tx, ty + 2.0, tz);
+      islandGroup.add(crown);
+    });
+
+    oceanEnvGroup.add(islandGroup);
+  }
+
+  function buildAuroraSky() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 256, 0);
+    g.addColorStop(0.0, 'rgba(0,229,255,0)');
+    g.addColorStop(0.28, 'rgba(45,212,191,0.38)');
+    g.addColorStop(0.55, 'rgba(56,189,248,0.42)');
+    g.addColorStop(0.78, 'rgba(167,139,250,0.28)');
+    g.addColorStop(1.0, 'rgba(0,229,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 64);
+
+    const aMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(c),
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    auroraMesh = new THREE.Mesh(new THREE.PlaneGeometry(86, 16), aMat);
+    auroraMesh.position.set(-8, 22, -52);
+    auroraMesh.rotation.z = -0.06;
+    oceanEnvGroup.add(auroraMesh);
+  }
+
+  function buildCoralReef() {
+    const coralColors = [0xf472b6, 0xa78bfa, 0x2dd4bf, 0xfb923c];
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2 + Math.random() * 0.25;
+      const dist = 7.5 + Math.random() * 14;
+      const mat = new THREE.MeshStandardMaterial({
+        color: coralColors[i % coralColors.length],
+        emissive: coralColors[i % coralColors.length],
+        emissiveIntensity: 0.22,
+        roughness: 0.72,
+      });
+      const cluster = new THREE.Group();
+      cluster.position.set(Math.cos(ang) * dist, -10.7, Math.sin(ang) * dist);
+      for (let b = 0; b < 3; b++) {
+        const h = 0.7 + Math.random() * 1.1;
+        const branch = new THREE.Mesh(new THREE.ConeGeometry(0.28 + Math.random() * 0.16, h, 6), mat);
+        branch.position.set((b - 1) * 0.28, h / 2, (Math.random() - 0.5) * 0.3);
+        branch.rotation.z = (b - 1) * 0.22;
+        cluster.add(branch);
+      }
+      marineLifeGroup.add(cluster);
+    }
+  }
+
   function buildFishSchools() {
-    // Stylized low-poly fish geometry
-    const fishGeo = new THREE.ConeGeometry(0.11, 0.44, 5);
+    // Stylized low-poly reef & bioluminescent fish schools (96 fish, 4 species!)
+    const fishGeo = new THREE.ConeGeometry(0.12, 0.48, 5);
     fishGeo.rotateX(Math.PI / 2); // Point forward along +Z
     const fishMat = new THREE.MeshStandardMaterial({
-      color: 0x7dd3fc,
+      color: 0xffffff,
       emissive: 0x0c4a6e,
-      emissiveIntensity: 0.4,
-      roughness: 0.35,
-      metalness: 0.55,
+      emissiveIntensity: 0.45,
+      roughness: 0.32,
+      metalness: 0.42,
     });
-    const FISH_COUNT = 72;
+    const FISH_COUNT = 96;
     fishInstancedMesh = new THREE.InstancedMesh(fishGeo, fishMat, FISH_COUNT);
     fishData = [];
     const color = new THREE.Color();
 
     for (let i = 0; i < FISH_COUNT; i++) {
-      const school = i % 3;
-      const orbitRadius = 5.2 + school * 2.8 + Math.random() * 2.0; // Strictly outside buoy/coil radius!
-      const baseDepth = -1.8 - school * 1.65 + (Math.random() - 0.5) * 0.85;
-      const speed = 0.34 + Math.random() * 0.22;
+      const school = i % 4;
+      const orbitRadius = 4.6 + school * 2.5 + Math.random() * 2.2; // Strictly outside buoy/coil radius!
+      const baseDepth = -1.4 - school * 1.35 + (Math.random() - 0.5) * 0.75;
+      const speed = 0.32 + Math.random() * 0.24;
       const angle = Math.random() * Math.PI * 2;
-      const dir = school === 1 ? -1 : 1;
-      const scale = 0.72 + Math.random() * 0.55;
+      const dir = school % 2 === 1 ? -1 : 1;
+      const scale = 0.78 + Math.random() * 0.62;
       fishData.push({ orbitRadius, baseDepth, speed, angle, dir, scale, bobOffset: Math.random() * Math.PI * 2 });
 
-      if (school === 0) color.setHex(0x38bdf8);
-      else if (school === 1) color.setHex(0x5eead4);
-      else color.setHex(0xfde047);
+      if (school === 0) color.setHex(0x00e5ff); // Electric cyan (Theme 1)
+      else if (school === 1) color.setHex(0xf97316); // Tropical clownfish orange (Theme 2)
+      else if (school === 2) color.setHex(0x2dd4bf); // Seafoam teal (Theme 3)
+      else color.setHex(0x60a5fa); // Horizon royal blue (Theme 4)
       fishInstancedMesh.setColorAt(i, color);
     }
     if (fishInstancedMesh.instanceColor) fishInstancedMesh.instanceColor.needsUpdate = true;
@@ -1437,8 +1584,10 @@
       col.needsUpdate = true;
       oceanWaterGeo.computeVertexNormals();
 
-      // Drift underwater light rays gently
+      // Drift underwater light rays, rotate lighthouse beacon & shimmer aurora
       if (lightRaysGroup) lightRaysGroup.rotation.y = Math.sin(t * 0.18) * 0.08;
+      if (lighthouseBeamMesh) lighthouseBeamMesh.rotation.y += dt * 0.85;
+      if (auroraMesh) auroraMesh.material.opacity = 0.36 + 0.14 * Math.sin(t * 0.7);
     }
 
     // 4. Sync Exact Mechanical Prototype (White Rectangular Buoy + Vertical Rod + Submerged Coil!)

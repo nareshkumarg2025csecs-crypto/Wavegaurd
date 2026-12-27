@@ -37,17 +37,17 @@ export const BuoyMotionChart: React.FC<BuoyMotionChartProps> = ({ data, height =
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={chartData} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#E5EBF3" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#173049" vertical={false} />
           <XAxis
             dataKey="timeLabel"
-            tick={{ fontSize: 11, fill: '#7B8CA1' }}
+            tick={{ fontSize: 10, fill: '#94A3B8' }}
             tickLine={false}
-            axisLine={{ stroke: '#E5EBF3' }}
+            axisLine={{ stroke: '#173049' }}
             minTickGap={26}
           />
           <YAxis
             yAxisId="accel"
-            tick={{ fontSize: 11, fill: '#7B8CA1' }}
+            tick={{ fontSize: 10, fill: '#38BDF8' }}
             tickLine={false}
             axisLine={false}
             unit=" m/s²"
@@ -55,27 +55,28 @@ export const BuoyMotionChart: React.FC<BuoyMotionChartProps> = ({ data, height =
           <YAxis
             yAxisId="tilt"
             orientation="right"
-            tick={{ fontSize: 11, fill: '#7B8CA1' }}
+            tick={{ fontSize: 10, fill: '#F59E0B' }}
             tickLine={false}
             axisLine={false}
             unit="°"
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: '#FFFFFF',
-              borderColor: '#E5EBF3',
+              backgroundColor: '#07111F',
+              borderColor: '#1E4668',
               borderRadius: '12px',
               fontSize: '12px',
-              boxShadow: '0 4px 16px -2px rgba(20, 43, 74, 0.08)',
+              color: '#FFFFFF',
+              boxShadow: '0 12px 32px -8px rgba(0, 4, 14, 0.9)',
             }}
-            labelStyle={{ color: '#142B4A', fontWeight: 600, marginBottom: 4 }}
+            labelStyle={{ color: '#FFFFFF', fontWeight: 600, marginBottom: 4 }}
           />
           <Line
             yAxisId="accel"
             type="monotone"
             dataKey="accel_z"
             name="Accel Z (m/s²)"
-            stroke="#1769D2"
+            stroke="#38BDF8"
             strokeWidth={2}
             dot={false}
             isAnimationActive={false}
@@ -85,7 +86,7 @@ export const BuoyMotionChart: React.FC<BuoyMotionChartProps> = ({ data, height =
             type="monotone"
             dataKey="tilt_deg"
             name="Tilt (°)"
-            stroke="#E6A23C"
+            stroke="#F59E0B"
             strokeWidth={2}
             dot={false}
             isAnimationActive={false}

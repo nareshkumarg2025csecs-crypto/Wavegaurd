@@ -5,23 +5,23 @@ import type { AlertSeverity, DeviceStatus } from '../../types/waveguard';
 const DEVICE_STATUS_STYLES: Record<DeviceStatus, { label: string; badge: string; dot: string }> = {
   online: {
     label: 'Optimal',
-    badge: 'bg-success-light text-success border-success/20',
-    dot: 'bg-success',
+    badge: 'bg-success-light text-success border-success/30',
+    dot: 'bg-success shadow-[0_0_8px_#22C55E]',
   },
   warning: {
     label: 'Warning',
-    badge: 'bg-warning-light text-warning border-warning/25',
-    dot: 'bg-warning',
+    badge: 'bg-warning-light text-warning border-warning/30',
+    dot: 'bg-warning shadow-[0_0_8px_#F59E0B]',
   },
   cutoff: {
     label: 'Auto-Cutoff',
-    badge: 'bg-danger-light text-danger border-danger/25',
-    dot: 'bg-danger',
+    badge: 'bg-danger-light text-danger border-danger/35',
+    dot: 'bg-danger shadow-[0_0_8px_#EF4444]',
   },
   offline: {
     label: 'Offline',
-    badge: 'bg-slate-100 text-muted border-border',
-    dot: 'bg-slate-400',
+    badge: 'bg-white/5 text-muted border-border',
+    dot: 'bg-slate-500',
   },
 };
 
@@ -33,7 +33,7 @@ export const DeviceStatusBadge: React.FC<{ status: DeviceStatus; className?: str
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide',
         cfg.badge,
         className
       )}
@@ -45,9 +45,9 @@ export const DeviceStatusBadge: React.FC<{ status: DeviceStatus; className?: str
 };
 
 const SEVERITY_STYLES: Record<AlertSeverity, string> = {
-  Info: 'bg-primary-light text-primary border-primary/20',
-  Warning: 'bg-warning-light text-warning border-warning/25',
-  High: 'bg-danger-light text-danger border-danger/25',
+  Info: 'bg-cyan-light text-cyan border-cyan/30',
+  Warning: 'bg-warning-light text-warning border-warning/30',
+  High: 'bg-danger-light text-danger border-danger/35',
 };
 
 export const SeverityBadge: React.FC<{ severity: AlertSeverity; className?: string }> = ({
@@ -57,7 +57,7 @@ export const SeverityBadge: React.FC<{ severity: AlertSeverity; className?: stri
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
         SEVERITY_STYLES[severity],
         className
       )}

@@ -4,28 +4,39 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: '#F7F9FC',
-        surface: '#FFFFFF',
+        // Blended 4-Theme Ocean Abyss Palette (Theme 1 anchor + Themes 2/3/4 accents)
+        bg: '#030812',
+        surface: '#07111F',
+        'surface-2': '#0B1829',
         primary: {
-          DEFAULT: '#1769D2',
-          hover: '#1256B0',
-          light: '#EBF3FD',
+          DEFAULT: '#00E5FF', // Electric / Sonar Cyan (Themes 1 & 4)
+          hover: '#06B6D4',   // Lagoon Aqua (Theme 3)
+          light: 'rgba(0, 229, 255, 0.14)',
         },
-        heading: '#142B4A',
-        body: '#52647A',
-        muted: '#7B8CA1',
-        border: '#E5EBF3',
+        cyan: {
+          DEFAULT: '#38BDF8', // Arctic Sky Blue (Theme 2)
+          light: 'rgba(56, 189, 248, 0.15)',
+        },
+        ocean: {
+          DEFAULT: '#0EA5E9', // Deep Ocean Blue (Theme 1)
+          royal: '#3B82F6',   // Trench Royal Blue (Theme 3)
+          indigo: '#A78BFA',  // Deep Current Indigo (Theme 4)
+        },
+        heading: '#FFFFFF',
+        body: '#E2E8F0',
+        muted: '#94A3B8',
+        border: '#173049',
         success: {
-          DEFAULT: '#159B72',
-          light: '#E8F7F2',
+          DEFAULT: '#2DD4BF', // Seafoam Teal / Sea Glass Mint (Themes 1 & 3)
+          light: 'rgba(45, 212, 191, 0.15)',
         },
         warning: {
-          DEFAULT: '#E6A23C',
-          light: '#FDF5E7',
+          DEFAULT: '#F59E0B', // Lighthouse Amber (Theme 2)
+          light: 'rgba(245, 158, 11, 0.16)',
         },
         danger: {
-          DEFAULT: '#E05252',
-          light: '#FCECEC',
+          DEFAULT: '#EF4444',
+          light: 'rgba(239, 68, 68, 0.17)',
         },
       },
       fontFamily: {
@@ -33,8 +44,9 @@ export default {
         heading: ['Manrope', 'Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        card: '0 1px 3px 0 rgba(20, 43, 74, 0.04), 0 1px 2px -1px rgba(20, 43, 74, 0.03)',
-        soft: '0 4px 16px -2px rgba(20, 43, 74, 0.06)',
+        card: '0 12px 34px -12px rgba(0, 4, 14, 0.9), inset 0 1px 0 rgba(125, 211, 252, 0.09)',
+        soft: '0 18px 44px -12px rgba(0, 4, 14, 0.95), 0 0 0 1px rgba(0, 229, 255, 0.25)',
+        glow: '0 0 24px -4px rgba(0, 229, 255, 0.55)',
       },
     },
   },

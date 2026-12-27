@@ -35,11 +35,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const { unreadAlertsCount, mode, isOffline } = useWaveGuard();
 
   const navContent = (
-    <div className="flex h-full flex-col bg-surface border-r border-border">
+    <div className="flex h-full flex-col bg-[#040A16] border-r border-border">
       {/* Brand Header */}
       <div className="flex items-center justify-between px-5 py-5 border-b border-border/80">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center text-white shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-primary/15 border border-primary/45 flex items-center justify-center text-primary shadow-glow">
             <Waves size={22} strokeWidth={1.8} />
           </div>
           <div>
@@ -73,10 +73,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               onClick={onCloseMobile}
               className={({ isActive }) =>
                 cn(
-                  'group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
+                  'group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all border',
                   isActive
-                    ? 'bg-primary-light text-primary'
-                    : 'text-body hover:bg-bg hover:text-heading'
+                    ? 'bg-primary-light text-primary border-primary/30 shadow-[inset_0_0_20px_rgba(34,197,94,0.08)]'
+                    : 'text-body border-transparent hover:bg-white/5 hover:text-heading'
                 )
               }
             >

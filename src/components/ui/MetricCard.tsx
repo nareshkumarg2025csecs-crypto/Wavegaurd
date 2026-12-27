@@ -3,6 +3,7 @@ import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { TrendingDown, TrendingUp, Minus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { useGlassInteraction } from '../fx/useGlassInteraction';
 
 interface MetricCardProps {
   label: string;
@@ -19,24 +20,28 @@ interface MetricCardProps {
 
 const ACCENT_MAP = {
   primary: {
-    iconBg: 'bg-primary-light text-primary',
-    stroke: '#1769D2',
-    fill: '#1769D2',
+    iconBg: 'bg-cyan-light text-primary border border-primary/30',
+    stroke: '#00E5FF',
+    fill: '#0EA5E9',
+    bar: 'bg-primary',
   },
   success: {
-    iconBg: 'bg-success-light text-success',
-    stroke: '#159B72',
-    fill: '#159B72',
+    iconBg: 'bg-success-light text-success border border-success/30',
+    stroke: '#2DD4BF',
+    fill: '#2DD4BF',
+    bar: 'bg-success',
   },
   warning: {
-    iconBg: 'bg-warning-light text-warning',
-    stroke: '#E6A23C',
-    fill: '#E6A23C',
+    iconBg: 'bg-warning-light text-warning border border-warning/30',
+    stroke: '#F59E0B',
+    fill: '#F59E0B',
+    bar: 'bg-warning',
   },
   danger: {
-    iconBg: 'bg-danger-light text-danger',
-    stroke: '#E05252',
-    fill: '#E05252',
+    iconBg: 'bg-danger-light text-danger border border-danger/35',
+    stroke: '#EF4444',
+    fill: '#EF4444',
+    bar: 'bg-danger',
   },
 };
 
@@ -53,18 +58,19 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   loading = false,
 }) => {
   const palette = ACCENT_MAP[accent];
+  const glass = useGlassInteraction(3.4);
   const chartData = sparkline.map((v, idx) => ({ idx, v }));
   const gradientId = `spark-${label.replace(/[^a-zA-Z0-9]/g, '')}`;
 
   if (loading) {
     return (
-      <div className="rounded-2xl bg-surface border border-border p-5 shadow-card animate-pulse">
+      <div className="rounded-2xl bg-surface border border-border p-4 shadow-card animate-pulse">
         <div className="flex items-center justify-between">
-          <div className="h-4 w-24 rounded bg-slate-200" />
-          <div className="h-10 w-10 rounded-xl bg-slate-100" />
+          <div className="h-3.5 w-20 rounded bg-white/10" />
+          <div className="h-9 w-9 rounded-xl bg-white/5" />
         </div>
-        <div className="mt-4 h-7 w-28 rounded bg-slate-200" />
-        <div className="mt-3 h-8 w-full rounded bg-slate-100" />
+        <div className="mt-4 h-7 w-24 rounded bg-white/10" />
+        <div className="mt-3 h-7 w-full rounded bg-white/5" />
       </div>
     );
   }
@@ -74,32 +80,46 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   const deltaNegative = (delta ?? 0) < -0.005;
 
   return (
-    <div className="rounded-2xl bg-surface border border-border p-5 shadow-card hover:shadow-soft transition-shadow duration-200 flex flex-col justify-between">
-      <div className="flex items-start justify-between gap-3">
+    <div
+      onMouseMove={glass.onMouseMove}
+      onMouseLeave={glass.onMouseLeave}
+      className="group liquid-glass liquid-glass-tilt rounded-2xl p-4 flex flex-col justify-between"
+    >
+      <div
+        className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full opacity-10 blur-2xl transition-opacity duration-300 group-hover:opacity-25"
+        style={{ backgroundColor: palette.stroke }}
+      />
+
+      <div className="flex items-start justify-between gap-2 relative">
         <div>
-          <p className="text-xs font-medium text-muted uppercase tracking-wider">{label}</p>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-semibold text-heading tabular-nums tracking-tight">
+          <p className="text-[11px] font-medium text-muted uppercase tracking-wider">{label}</p>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-2xl font-bold text-heading tabular-nums tracking-tight">
               {value}
             </span>
-            {unit && <span className="text-sm font-medium text-muted">{unit}</span>}
+            {unit && <span className="text-xs font-medium text-muted">{unit}</span>}
           </div>
         </div>
-        <div className={cn('h-11 w-11 rounded-xl flex items-center justify-center shrink-0', palette.iconBg)}>
-          <Icon size={23} strokeWidth={1.8} />
+        <div
+          className={cn(
+            'h-9 w-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105',
+            palette.iconBg
+          )}
+        >
+          <Icon size={18} strokeWidth={1.8} />
         </div>
       </div>
 
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <div className="flex items-center gap-1 text-xs font-medium">
+      <div className="mt-3 flex items-end justify-between gap-2 relative">
+        <div className="flex items-center gap-1 text-[11px] font-medium">
           {statusText ? (
             <span
               className={cn(
-                'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                accent === 'success' && 'bg-success-light text-success',
-                accent === 'warning' && 'bg-warning-light text-warning',
-                accent === 'danger' && 'bg-danger-light text-danger',
-                accent === 'primary' && 'bg-primary-light text-primary'
+                'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide',
+                accent === 'success' && 'bg-success-light text-success border-success/25',
+                accent === 'warning' && 'bg-warning-light text-warning border-warning/25',
+                accent === 'danger' && 'bg-danger-light text-danger border-danger/25',
+                accent === 'primary' && 'bg-cyan-light text-cyan border-cyan/25'
               )}
             >
               {statusText}
@@ -114,11 +134,11 @@ export const MetricCard: React.FC<MetricCardProps> = ({
               )}
             >
               {deltaPositive ? (
-                <TrendingUp size={14} strokeWidth={1.8} />
+                <TrendingUp size={13} strokeWidth={2} />
               ) : deltaNegative ? (
-                <TrendingDown size={14} strokeWidth={1.8} />
+                <TrendingDown size={13} strokeWidth={2} />
               ) : (
-                <Minus size={14} strokeWidth={1.8} />
+                <Minus size={13} strokeWidth={2} />
               )}
               {delta! > 0 ? '+' : ''}
               {delta!.toFixed(2)}
@@ -130,12 +150,12 @@ export const MetricCard: React.FC<MetricCardProps> = ({
         </div>
 
         {chartData.length > 1 && (
-          <div className="h-9 w-24 shrink-0">
+          <div className="h-8 w-20 shrink-0">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 2, right: 0, left: 0, bottom: 2 }}>
                 <defs>
                   <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={palette.fill} stopOpacity={0.25} />
+                    <stop offset="5%" stopColor={palette.fill} stopOpacity={0.32} />
                     <stop offset="95%" stopColor={palette.fill} stopOpacity={0} />
                   </linearGradient>
                 </defs>

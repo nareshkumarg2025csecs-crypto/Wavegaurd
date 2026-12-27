@@ -424,22 +424,70 @@
     const bGeo = new THREE.BufferGeometry(); bGeo.setAttribute('position', new THREE.BufferAttribute(bubbleArr, 3));
     bubblesPoints = new THREE.Points(bGeo, new THREE.PointsMaterial({ map: makeGlowTex('rgba(200,245,255,0.85)', 'rgba(56,189,248,0)'), size: 0.14, transparent: true, opacity: 0.52, depthWrite: false, blending: THREE.AdditiveBlending }));
     gOcean.add(bubblesPoints);
+
+    // Scenic distant lighthouse island in the ocean background
+    const island = new THREE.Group();
+    island.position.set(16, -0.4, -38);
+    const rockM = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
+    const grassM = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.85 });
+    const cliff = new THREE.Mesh(new THREE.ConeGeometry(13, 9, 9), rockM);
+    cliff.scale.set(1.45, 0.95, 0.85); cliff.position.y = 2.2; island.add(cliff);
+    const topG = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 10.2, 2.4, 9), grassM);
+    topG.scale.set(1.35, 1, 0.78); topG.position.set(-0.5, 5.1, 0); island.add(topG);
+    const islet2 = new THREE.Mesh(new THREE.ConeGeometry(7, 4.4, 8), rockM);
+    islet2.scale.set(1.2, 0.9, 0.8); islet2.position.set(-15, 1.0, 4.5); island.add(islet2);
+    const twr = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 5.0, 12), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 }));
+    twr.position.set(2.2, 8.6, 0.5); island.add(twr);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    bulb.position.set(2.2, 11.4, 0.5); island.add(bulb);
+    const tMat = new THREE.MeshStandardMaterial({ color: 0x115e59, roughness: 0.8 });
+    [[-4.8, 6.4, 0.8], [-2.8, 6.6, -1.0], [5.8, 5.4, 0.9]].forEach(([tx, ty, tz]) => {
+      const tr = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 7), tMat);
+      tr.position.set(tx, ty + 1.5, tz); island.add(tr);
+    });
+    gOcean.add(island);
+
+    // Subtle glowing Aurora band behind the island
+    const ac = document.createElement('canvas'); ac.width = 256; ac.height = 64;
+    const actx = ac.getContext('2d');
+    const ag = actx.createLinearGradient(0, 0, 256, 0);
+    ag.addColorStop(0.0, 'rgba(0,229,255,0)'); ag.addColorStop(0.32, 'rgba(45,212,191,0.38)');
+    ag.addColorStop(0.62, 'rgba(56,189,248,0.4)'); ag.addColorStop(0.84, 'rgba(167,139,250,0.28)');
+    ag.addColorStop(1.0, 'rgba(0,229,255,0)');
+    actx.fillStyle = ag; actx.fillRect(0, 0, 256, 64);
+    const aurora = new THREE.Mesh(
+      new THREE.PlaneGeometry(86, 16),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(ac), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+    );
+    aurora.position.set(-8, 22, -52);
+    gOcean.add(aurora);
   }
 
   function buildMarineLife() {
     const gFish = makeGroup('Marine_Life');
-    const fGeo = new THREE.ConeGeometry(0.11, 0.42, 5); fGeo.rotateX(Math.PI / 2);
-    fishMesh = new THREE.InstancedMesh(fGeo, new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0c4a6e, emissiveIntensity: 0.4, roughness: 0.35 }), 72);
+    const fGeo = new THREE.ConeGeometry(0.12, 0.46, 5); fGeo.rotateX(Math.PI / 2);
+    fishMesh = new THREE.InstancedMesh(fGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x0c4a6e, emissiveIntensity: 0.45, roughness: 0.32 }), 96);
     fishData = [];
     const col = new THREE.Color();
-    for (let i = 0; i < 72; i++) {
-      const sc = i % 3;
-      fishData.push({ r: 6.2 + sc * 2.6 + Math.random() * 1.8, y: -1.6 - sc * 1.4 + (Math.random() - 0.5) * 0.6, sp: 0.32 + Math.random() * 0.18, ang: Math.random() * Math.PI * 2, dir: sc === 1 ? -1 : 1, s: 0.7 + Math.random() * 0.5, ph: Math.random() * 6 });
-      col.setHex(sc === 0 ? 0x38bdf8 : sc === 1 ? 0x5eead4 : 0xfde047);
+    for (let i = 0; i < 96; i++) {
+      const sc = i % 4;
+      fishData.push({ r: 5.2 + sc * 2.5 + Math.random() * 2.0, y: -1.4 - sc * 1.25 + (Math.random() - 0.5) * 0.65, sp: 0.32 + Math.random() * 0.22, ang: Math.random() * Math.PI * 2, dir: sc % 2 === 1 ? -1 : 1, s: 0.78 + Math.random() * 0.6, ph: Math.random() * 6 });
+      col.setHex(sc === 0 ? 0x00e5ff : sc === 1 ? 0xf97316 : sc === 2 ? 0x2dd4bf : 0x60a5fa);
       fishMesh.setColorAt(i, col);
     }
     if (fishMesh.instanceColor) fishMesh.instanceColor.needsUpdate = true;
     gFish.add(fishMesh);
+
+    // Subtle glowing reef corals on the seafloor perimeter
+    const coralCols = [0xf472b6, 0xa78bfa, 0x2dd4bf, 0xfb923c];
+    for (let i = 0; i < 20; i++) {
+      const ang = (i / 20) * Math.PI * 2 + Math.random() * 0.25;
+      const dist = 7.5 + Math.random() * 12;
+      const cm = new THREE.MeshStandardMaterial({ color: coralCols[i % coralCols.length], emissive: coralCols[i % coralCols.length], emissiveIntensity: 0.24, roughness: 0.72 });
+      const branch = new THREE.Mesh(new THREE.ConeGeometry(0.32 + Math.random() * 0.16, 1.0 + Math.random() * 0.9, 6), cm);
+      branch.position.set(Math.cos(ang) * dist, -5.0, Math.sin(ang) * dist);
+      gFish.add(branch);
+    }
   }
 
   function buildShip() {

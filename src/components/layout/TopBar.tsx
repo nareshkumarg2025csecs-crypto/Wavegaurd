@@ -64,7 +64,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search telemetry, alerts, notes..."
-            className="w-full rounded-xl border border-border bg-bg pl-9 pr-3 py-2 text-sm text-heading placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none transition-colors"
+            className="w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 py-2 text-sm text-heading placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none transition-colors"
           />
         </div>
       </div>
@@ -103,7 +103,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
             aria-label="Select WaveGuard device"
             value={selectedDeviceId}
             onChange={(e) => setSelectedDeviceId(e.target.value)}
-            className="appearance-none rounded-xl border border-border bg-bg pl-8 pr-8 py-1.5 text-xs font-semibold text-heading focus:border-primary focus:outline-none cursor-pointer"
+            className="appearance-none rounded-xl border border-border bg-surface-2 pl-8 pr-8 py-1.5 text-xs font-semibold text-heading focus:border-primary focus:outline-none cursor-pointer"
           >
             {devices.map((d) => (
               <option key={d.id} value={d.id}>
