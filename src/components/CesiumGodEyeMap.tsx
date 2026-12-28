@@ -46,6 +46,11 @@ import {
   resolveWaterUniforms,
   updateCesiumWaterSimulation,
 } from './CesiumWaterSurface';
+import {
+  getMegatsunamiById,
+  MEGATSUNAMIS,
+  type MegatsunamiEvent,
+} from './megatsunamisCatalog';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
@@ -259,6 +264,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const marineDsRef = useRef<any>(null);
   const portsDsRef = useRef<any>(null);
   const waveSimDsRef = useRef<any>(null);
+  const megatsunamiDsRef = useRef<any>(null);
   const waterPrimitiveRef = useRef<any>(null);
   const orbitActiveRef = useRef(false);
   const orbitListenerRef = useRef<(() => void) | null>(null);
@@ -305,6 +311,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [oceanCycleActive, setOceanCycleActive] = useState(false);
   const [buoyPreset, setBuoyPreset] = useState<WaveSimPreset>('live');
   const [buoyPlaying, setBuoyPlaying] = useState(true);
+  const [showTsunamis, setShowTsunamis] = useState(false);
+  const [selectedTsunamiId, setSelectedTsunamiId] = useState<string>(MEGATSUNAMIS[0].id);
   const [selectedPort, setSelectedPort] = useState<MaritimePort | null>(
     defaultShowPorts ? MARITIME_PORTS[0] : null
   );
@@ -1776,23 +1784,156 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [loadState]);
 
-  // Sync global ocean Water material with OCEAN MODES, theme, intensity, PLAY/PAUSE & WATER toggle
+  // Sync global ocean Water material with OCEAN MODES (or active Megatsunami tint so it gels with map!)
   useEffect(() => {
     const Cesium = cesiumRef.current;
     const primitive = waterPrimitiveRef.current;
     if (!Cesium || !primitive || loadState !== 'ready') return;
+    const activeTsunami = showTsunamis ? getMegatsunamiById(selectedTsunamiId) : null;
     updateCesiumWaterSimulation(
       Cesium,
       primitive,
-      oceanMode,
+      activeTsunami ? 'surge' : oceanMode,
       layerMode,
       oceanPlaying,
       showGlobalWater,
       portLiveWave?.significant_wave_height_m,
       portLiveWave?.wave_period_s,
-      waterIntensity
+      activeTsunami ? Math.max(1.2, activeTsunami.simScale * 0.9) : waterIntensity
     );
-  }, [layerMode, loadState, oceanMode, oceanPlaying, portLiveWave, showGlobalWater, waterIntensity]);
+    if (activeTsunami && primitive?.appearance?.material?.uniforms) {
+      const [r, g, b, a] = activeTsunami.waterRgba;
+      primitive.appearance.material.uniforms.baseWaterColor = new Cesium.Color(r, g, b, a);
+    }
+  }, [layerMode, loadState, oceanMode, oceanPlaying, portLiveWave, selectedTsunamiId, showGlobalWater, showTsunamis, waterIntensity]);
+
+  // 7 Historical Megatsunamis: 3D propagating bore wall + seismic shock ring at real coordinates
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (megatsunamiDsRef.current) {
+      viewer.dataSources.remove(megatsunamiDsRef.current, true);
+      megatsunamiDsRef.current = null;
+    }
+    if (!showTsunamis) return;
+
+    const ev: MegatsunamiEvent = getMegatsunamiById(selectedTsunamiId);
+    const accent = Cesium.Color.fromCssColorString(ev.accentHex);
+    const crestCol = Cesium.Color.fromCssColorString(ev.crestHex);
+    const rad = Cesium.Math.toRadians(ev.headingDeg);
+    const dirX = Math.sin(rad);
+    const dirY = Math.cos(rad);
+    const perpX = -dirY;
+    const perpY = dirX;
+    const ds = new Cesium.CustomDataSource('waveguard-megatsunamis');
+    const t0 = performance.now();
+
+    // Scale corridor & wall height to fit each fjord / lake / dam / bay cleanly
+    const corridorDeg = ev.id === 'vajont_1963' ? 0.045 : ev.id === 'st_helens_1980' ? 0.07 : ev.id === 'ambon_1674' ? 0.24 : 0.14;
+    const halfWidthDeg = ev.id === 'vajont_1963' ? 0.025 : ev.id === 'st_helens_1980' ? 0.04 : ev.id === 'ambon_1674' ? 0.16 : 0.085;
+    const wallPeakM = Math.max(400, ev.runUpM * 4.5);
+
+    // 7 animated advancing tsunami crest walls (leading wall tallest + trailing soliton train)
+    for (let i = 0; i < 7; i++) {
+      const baseFrac = i / 7;
+      const isLead = i === 0;
+      ds.entities.add({
+        polyline: {
+          positions: new Cesium.CallbackProperty(() => {
+            const elapsedS = (performance.now() - t0) / 1000;
+            const frac = (baseFrac + elapsedS * 0.14 * ev.speedFactor) % 1;
+            const along = (frac - 0.5) * corridorDeg;
+            const cLon = ev.lon + dirX * along;
+            const cLat = ev.lat + dirY * along;
+            const env = Math.sin(frac * Math.PI);
+            const hPeak = 80 + env * wallPeakM * (isLead ? 1.0 : Math.max(0.32, 0.85 - i * 0.09));
+            return Cesium.Cartesian3.fromDegreesArrayHeights([
+              cLon - perpX * halfWidthDeg, cLat - perpY * halfWidthDeg, hPeak * 0.45,
+              cLon - perpX * (halfWidthDeg * 0.45), cLat - perpY * (halfWidthDeg * 0.45), hPeak * 0.88,
+              cLon, cLat, hPeak,
+              cLon + perpX * (halfWidthDeg * 0.45), cLat + perpY * (halfWidthDeg * 0.45), hPeak * 0.88,
+              cLon + perpX * halfWidthDeg, cLat + perpY * halfWidthDeg, hPeak * 0.45,
+            ]);
+          }, false),
+          width: isLead ? 7 : 3.5,
+          material: new Cesium.PolylineGlowMaterialProperty({
+            glowPower: isLead ? 0.65 : 0.35,
+            color: (isLead ? crestCol : accent).withAlpha(isLead ? 0.96 : 0.68),
+          }),
+        },
+      });
+    }
+
+    // Impact / landslide origin shock ring + event callout marker
+    const originLon = ev.lon - dirX * (corridorDeg * 0.42);
+    const originLat = ev.lat - dirY * (corridorDeg * 0.42);
+    ds.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(originLon, originLat, 60),
+      ellipse: {
+        semiMinorAxis: new Cesium.CallbackProperty(() => {
+          const p = ((performance.now() - t0) / 2600) % 1;
+          return 400 + p * (ev.id === 'ambon_1674' ? 14000 : 4200);
+        }, false),
+        semiMajorAxis: new Cesium.CallbackProperty(() => {
+          const p = ((performance.now() - t0) / 2600) % 1;
+          return 400 + p * (ev.id === 'ambon_1674' ? 14000 : 4200);
+        }, false),
+        material: accent.withAlpha(0.14),
+        outline: true,
+        outlineColor: crestCol.withAlpha(0.85),
+        outlineWidth: 2,
+        height: 45,
+      },
+      label: {
+        text: `#${ev.rank} ${ev.name.toUpperCase()} (${ev.year})\n${ev.runUpLabel} • SIMULATED`,
+        font: '700 10.5px Inter, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        showBackground: true,
+        backgroundColor: Cesium.Color.fromCssColorString('#040B18').withAlpha(0.92),
+        backgroundPadding: new Cesium.Cartesian2(7, 4),
+        pixelOffset: new Cesium.Cartesian2(0, -18),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+
+    // Subtle overview pins for all 7 sites so the user can also click between them on the globe
+    MEGATSUNAMIS.forEach((m) => {
+      if (m.id === ev.id) return;
+      ds.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(m.lon, m.lat, 80),
+        point: {
+          pixelSize: 8,
+          color: Cesium.Color.fromCssColorString(m.accentHex),
+          outlineColor: Cesium.Color.WHITE,
+          outlineWidth: 1.5,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: {
+          text: `#${m.rank} ${m.name} (${m.runUpM}m)`,
+          font: '600 9.5px Inter, sans-serif',
+          fillColor: Cesium.Color.WHITE,
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString('#040B18').withAlpha(0.85),
+          pixelOffset: new Cesium.Cartesian2(0, -12),
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(400000, 22000000),
+        },
+      });
+    });
+
+    viewer.dataSources.add(ds);
+    megatsunamiDsRef.current = ds;
+
+    return () => {
+      if (megatsunamiDsRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
+        viewerRef.current.dataSources.remove(megatsunamiDsRef.current, true);
+      }
+      megatsunamiDsRef.current = null;
+    };
+  }, [loadState, selectedTsunamiId, showTsunamis]);
 
   // Optional auto-cycle preview across CALM → MOD → ROUGH → EXTREME → SURGE across the entire ocean
   useEffect(() => {
@@ -2120,6 +2261,28 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             title="Separate WAVEGUARD Buoy crest-line data simulation & 3D Digital Twin"
           >
             BUOY SIM
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowTsunamis((v) => {
+                const next = !v;
+                if (next) {
+                  const ev = getMegatsunamiById(selectedTsunamiId);
+                  flyToFixed(ev.lat, ev.lon, ev.cameraAltM, 2.0);
+                }
+                return next;
+              });
+            }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showTsunamis
+                ? 'bg-red-500 text-white border-red-300 shadow-[0_0_16px_-3px_rgba(239,68,68,0.85)]'
+                : 'bg-[#040B18]/95 text-red-200 border-red-400/55 hover:border-red-400'
+            )}
+            title="Explore Top 7 Historical Megatsunamis on 3D Earth + launch OTP-protected First-Person View"
+          >
+            TSUNAMIS (7)
           </button>
           <button
             type="button"
@@ -2669,8 +2832,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </div>
       )}
 
-      {/* Left-Side Separate Global Ocean Modes, WAVEGUARD Buoy Sim, Element Inspector & Selected Port Card */}
-      {(showOceanModes || showBuoySim || (showPorts && selectedPort) || selectedElement) && (
+      {/* Left-Side Separate Global Ocean Modes, Megatsunamis, WAVEGUARD Buoy Sim, Element Inspector & Selected Port Card */}
+      {(showOceanModes || showTsunamis || showBuoySim || (showPorts && selectedPort) || selectedElement) && (
         <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
@@ -2769,6 +2932,86 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               )}
             </div>
           )}
+
+          {/* Separate Panel 0: Top 7 Historical Megatsunamis (real coordinates + map-blended wave wall + FPV link) */}
+          {showTsunamis && (() => {
+            const ev = getMegatsunamiById(selectedTsunamiId);
+            return (
+              <div className="rounded-xl bg-[#040B18] border border-red-400/65 p-2.5 text-[10px] font-mono shadow-2xl space-y-2 max-w-[350px]">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[8.5px] font-bold uppercase tracking-wider text-red-300">
+                      Top 7 Megatsunamis • Simulated Visualization
+                    </div>
+                    <div className="text-xs font-bold text-white leading-tight">
+                      #{ev.rank} {ev.name} ({ev.year})
+                    </div>
+                    <div className="text-[8.5px] text-slate-400">{ev.region} • {ev.themeName}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => flyToFixed(ev.lat, ev.lon, ev.cameraAltM, 1.8)}
+                    className="rounded border border-slate-600 bg-[#091529] px-1.5 py-0.5 text-[8.5px] text-slate-200 hover:border-red-400 shrink-0"
+                    title="Re-center camera on this megatsunami site"
+                  >
+                    FOCUS
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1 max-h-[145px] overflow-y-auto pr-0.5">
+                  {MEGATSUNAMIS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTsunamiId(m.id);
+                        flyToFixed(m.lat, m.lon, m.cameraAltM, 2.0);
+                      }}
+                      className={cn(
+                        'rounded-md border px-1.5 py-1 text-left transition-colors',
+                        m.id === ev.id
+                          ? 'bg-red-500/25 border-red-400 text-white'
+                          : 'bg-[#091529] border-slate-700 text-slate-300 hover:border-red-400/50'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[9px] font-bold">
+                        <span className="truncate">#{m.rank} {m.name.split(' / ')[0]}</span>
+                        <span style={{ color: m.accentHex }}>{Math.round(m.runUpM)}m</span>
+                      </div>
+                      <div className="text-[8px] text-slate-400 truncate">{m.year} • {m.region}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-center text-[8.5px]">
+                  <div className="rounded bg-[#091529] py-1 px-1">
+                    <div className="text-[7.5px] text-slate-400">RUN-UP HEIGHT</div>
+                    <div className="font-bold text-primary">{ev.runUpLabel}</div>
+                    <div className="text-[7.5px] text-slate-400">{ev.runUpFtLabel}</div>
+                  </div>
+                  <div className="rounded bg-[#091529] py-1 px-1">
+                    <div className="text-[7.5px] text-slate-400">IMPACT / RECORD</div>
+                    <div className="font-bold text-amber-300 leading-tight">{ev.fatalitiesNote}</div>
+                  </div>
+                </div>
+                <p className="text-[8.5px] text-slate-300 leading-snug">{ev.trigger}</p>
+                <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800">
+                  <a
+                    href={`/digital-twin.html?scenario=TSUNAMI&event=${ev.id}&view=fpv`}
+                    className="flex-1 rounded-md bg-red-600 hover:bg-red-500 py-1.5 text-center text-[9.5px] font-bold text-white shadow-lg"
+                    title="Launches First-Person 3D Megatsunami Bore experience (Lab Engineer OTP required)"
+                  >
+                    1ST-PERSON 3D VIEW 🔒
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => flyToFixed(20, -25, 16500000, 2.0)}
+                    className="rounded-md border border-slate-700 bg-[#091529] px-2 py-1.5 text-[9px] text-slate-200 hover:border-primary"
+                  >
+                    GLOBE
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Separate Panel 1: WAVEGUARD Buoy Data Simulation (harbor crest lines + 3D Twin + OTP Tsunami) */}
           {showBuoySim && (() => {

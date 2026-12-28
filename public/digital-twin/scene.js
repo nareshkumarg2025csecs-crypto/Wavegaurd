@@ -1411,7 +1411,118 @@
     if (shipGroup) shipGroup.visible = Sim.state.shipEnabled;
   }
 
+  // ─── First-Person Tsunami View (FPV) & Procedural Web Audio Rumble ───────────
+  const fpvState = {
+    enabled: false,
+    yaw: Math.PI * 0.56, // Face directly toward oncoming tsunami bore wall
+    pitch: 0.14, // Tilted slightly upward to stare up at towering crest wall
+    submerged: false,
+    submergeDepth: 0,
+    eyeY: 1.6,
+    waveHeightAtEye: 0,
+    waveAheadHeight: 0,
+    posX: 11.5,
+    posZ: 2.2,
+    onFpvTelemetry: null,
+  };
+
+  let audioCtx = null;
+  let audioNoiseGain = null;
+  let audioNoiseFilter = null;
+  let audioSubGain = null;
+  let audioSubOsc = null;
+  let audioEnabled = false;
+
+  function ensureOceanAudio() {
+    if (audioCtx) return true;
+    const AudioCtor = global.AudioContext || global.webkitAudioContext;
+    if (!AudioCtor) return false;
+    try {
+      audioCtx = new AudioCtor();
+      // Brown-noise ocean surf bed
+      const bufSize = audioCtx.sampleRate * 2;
+      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.02 * white) / 1.02;
+        lastOut = data[i];
+        data[i] *= 2.8;
+      }
+      const noiseSrc = audioCtx.createBufferSource();
+      noiseSrc.buffer = buf;
+      noiseSrc.loop = true;
+
+      audioNoiseFilter = audioCtx.createBiquadFilter();
+      audioNoiseFilter.type = 'lowpass';
+      audioNoiseFilter.frequency.value = 320;
+      audioNoiseFilter.Q.value = 0.8;
+
+      audioNoiseGain = audioCtx.createGain();
+      audioNoiseGain.gain.value = 0.0001;
+
+      noiseSrc.connect(audioNoiseFilter);
+      audioNoiseFilter.connect(audioNoiseGain);
+      audioNoiseGain.connect(audioCtx.destination);
+      noiseSrc.start();
+
+      // Deep sub-bass seismic tsunami rumble
+      audioSubOsc = audioCtx.createOscillator();
+      audioSubOsc.type = 'sine';
+      audioSubOsc.frequency.value = 38;
+      audioSubGain = audioCtx.createGain();
+      audioSubGain.gain.value = 0.0001;
+      audioSubOsc.connect(audioSubGain);
+      audioSubGain.connect(audioCtx.destination);
+      audioSubOsc.start();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setOceanAudioEnabled(enable) {
+    audioEnabled = Boolean(enable);
+    if (audioEnabled) {
+      if (!ensureOceanAudio()) { audioEnabled = false; return false; }
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    } else if (audioCtx && audioNoiseGain && audioSubGain) {
+      const now = audioCtx.currentTime;
+      audioNoiseGain.gain.setTargetAtTime(0.0001, now, 0.08);
+      audioSubGain.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
+    return audioEnabled;
+  }
+
+  function setFirstPerson(enabled) {
+    const next = Boolean(enabled);
+    if (next && Sim.state.appView !== 'SHOWROOM') {
+      applyAppView('SHOWROOM');
+    }
+    fpvState.enabled = next;
+    if (next) {
+      fpvState.yaw = -Math.PI * 0.44; // Face directly toward incoming bore (-X / buoy direction)
+      fpvState.pitch = 0.14;
+      fpvState.submerged = false;
+    } else {
+      fpvState.submerged = false;
+      fpvState.submergeDepth = 0;
+    }
+    return fpvState.enabled;
+  }
+
+  function isFirstPerson() {
+    return fpvState.enabled;
+  }
+
+  function setOnFpvTelemetry(cb) {
+    fpvState.onFpvTelemetry = cb;
+  }
+
   function focusCamera(presetKey) {
+    fpvState.enabled = false;
+    fpvState.submerged = false;
     const p = CAMERA_PRESETS[presetKey];
     if (!p) return;
     camRig.goalTheta = p.theta;
@@ -1484,7 +1595,10 @@
       camRig.prevX = e.clientX;
       camRig.prevY = e.clientY;
 
-      if (camRig.isPanning) {
+      if (fpvState.enabled) {
+        fpvState.yaw -= dx * 0.0055;
+        fpvState.pitch = Math.max(-0.55, Math.min(1.05, fpvState.pitch - dy * 0.0052));
+      } else if (camRig.isPanning) {
         const panScale = camRig.radius * 0.0014;
         const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
         const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
@@ -1581,31 +1695,96 @@
     const p = Sim.state.physics;
     const t = Sim.state.simElapsedSec;
 
-    // 2. Smooth Orbit Camera update
-    if (Sim.state.autoOrbit && !camRig.isDragging) {
-      camRig.goalTheta += dt * (Sim.state.appView === 'SHOWROOM' ? 0.11 : 0.14);
+    // 2. Camera update — True First-Person Tsunami Ride OR Smooth Orbit
+    const isTsunamiNow = Sim.state.scenario === 'TSUNAMI';
+    const activeEvent = isTsunamiNow && Sim.getActiveMegatsunami ? Sim.getActiveMegatsunami() : null;
+
+    if (fpvState.enabled && Sim.state.appView === 'SHOWROOM') {
+      const fx = fpvState.posX;
+      const fz = fpvState.posZ;
+      const wyHere = Sim.sampleWaveSurface(fx, fz);
+      const wyLeft = Sim.sampleWaveSurface(fx - 1.2, fz);
+      const wyRight = Sim.sampleWaveSurface(fx + 1.2, fz);
+      const wyBack = Sim.sampleWaveSurface(fx, fz - 1.2);
+      const wyFront = Sim.sampleWaveSurface(fx, fz + 1.2);
+      // Look slightly ahead into oncoming bore wall for dramatic height telemetry
+      const aheadY = Sim.sampleWaveSurface(fx - 10.5, fz - 1.6);
+
+      // Buoyant eye ride with wave heave + slight lag so massive bores tower overhead
+      const targetEyeY = Math.max(wyHere * 0.72 + 1.85, -1.6);
+      fpvState.eyeY += (targetEyeY - fpvState.eyeY) * Math.min(1, dt * 4.2);
+
+      // Visceral impact camera shake scaled by wave steepness / event energy
+      const slopeX = wyRight - wyLeft;
+      const slopeZ = wyFront - wyBack;
+      const powerFactor = activeEvent ? activeEvent.simScale : 0.7;
+      const shakeAmp = isTsunamiNow
+        ? Math.min(0.45, Math.abs(wyHere - aheadY) * 0.045 * powerFactor + (Math.abs(slopeX) > 0.6 ? 0.12 : 0))
+        : 0.02;
+      const sx = (Math.sin(t * 21.7) * 0.6 + Math.cos(t * 33.1) * 0.4) * shakeAmp;
+      const sy = (Math.cos(t * 19.3) * 0.6 + Math.sin(t * 27.9) * 0.4) * shakeAmp;
+
+      camera.position.set(fx + sx, fpvState.eyeY + sy, fz);
+
+      const dirX = Math.sin(fpvState.yaw) * Math.cos(fpvState.pitch);
+      const dirY = Math.sin(fpvState.pitch);
+      const dirZ = Math.cos(fpvState.yaw) * Math.cos(fpvState.pitch);
+      camera.lookAt(camera.position.x + dirX * 14, camera.position.y + dirY * 14, camera.position.z + dirZ * 14);
+      camera.rotateZ(Math.max(-0.26, Math.min(0.26, slopeZ * 0.075)));
+
+      fpvState.waveHeightAtEye = wyHere;
+      fpvState.waveAheadHeight = aheadY;
+      fpvState.submergeDepth = wyHere - fpvState.eyeY;
+      fpvState.submerged = fpvState.submergeDepth > 0.15;
+
+      if (typeof fpvState.onFpvTelemetry === 'function') {
+        fpvState.onFpvTelemetry({
+          submerged: fpvState.submerged,
+          submergeDepth: fpvState.submergeDepth,
+          eyeY: fpvState.eyeY,
+          wallDelta: aheadY - fpvState.eyeY,
+          event: activeEvent,
+        });
+      }
+    } else {
+      if (Sim.state.autoOrbit && !camRig.isDragging) {
+        camRig.goalTheta += dt * (Sim.state.appView === 'SHOWROOM' ? 0.11 : 0.14);
+      }
+      const damp = Math.min(1, dt * 6.5);
+      camRig.theta += (camRig.goalTheta - camRig.theta) * damp;
+      camRig.phi += (camRig.goalPhi - camRig.phi) * damp;
+      camRig.radius += (camRig.goalRadius - camRig.radius) * damp;
+      camRig.target.lerp(camRig.goalTarget, damp);
+
+      camera.position.set(
+        camRig.target.x + camRig.radius * Math.sin(camRig.phi) * Math.sin(camRig.theta),
+        camRig.target.y + camRig.radius * Math.cos(camRig.phi),
+        camRig.target.z + camRig.radius * Math.sin(camRig.phi) * Math.cos(camRig.theta)
+      );
+      camera.lookAt(camRig.target);
     }
-    const damp = Math.min(1, dt * 6.5);
-    camRig.theta += (camRig.goalTheta - camRig.theta) * damp;
-    camRig.phi += (camRig.goalPhi - camRig.phi) * damp;
-    camRig.radius += (camRig.goalRadius - camRig.radius) * damp;
-    camRig.target.lerp(camRig.goalTarget, damp);
 
-    camera.position.set(
-      camRig.target.x + camRig.radius * Math.sin(camRig.phi) * Math.sin(camRig.theta),
-      camRig.target.y + camRig.radius * Math.cos(camRig.phi),
-      camRig.target.z + camRig.radius * Math.sin(camRig.phi) * Math.cos(camRig.theta)
-    );
-    camera.lookAt(camRig.target);
+    // Dynamic Web Audio API ocean roar & sub-bass tsunami rumble
+    if (audioEnabled && audioCtx && audioNoiseGain && audioNoiseFilter && audioSubGain && audioSubOsc) {
+      const nowA = audioCtx.currentTime;
+      const energy = isTsunamiNow
+        ? Math.min(1.0, 0.25 + (Math.abs(fpvState.waveAheadHeight) + Math.abs(p.buoyYUnits)) * 0.16 * (activeEvent ? activeEvent.simScale : 1.0))
+        : Math.min(0.45, 0.04 + (Sim.state.env.windIntensity || 15) * 0.003);
+      const muffled = fpvState.submerged;
+      audioNoiseGain.gain.setTargetAtTime(muffled ? energy * 0.22 : energy * 0.42, nowA, 0.12);
+      audioNoiseFilter.frequency.setTargetAtTime(muffled ? 140 : 280 + energy * 1650, nowA, 0.12);
+      audioSubGain.gain.setTargetAtTime(isTsunamiNow ? energy * 0.26 : energy * 0.03, nowA, 0.15);
+      audioSubOsc.frequency.setTargetAtTime(isTsunamiNow ? 34 + energy * 18 : 44, nowA, 0.2);
+    }
 
-    // Underwater atmospheric tint transition when diving below y = 0 in Showroom!
+    // Underwater atmospheric tint transition when diving below water surface!
     if (Sim.state.appView === 'SHOWROOM') {
-      if (camera.position.y < -0.15) {
-        scene.fog.color.setHex(0x03263e);
-        scene.fog.density = 0.048;
+      if (fpvState.submerged || camera.position.y < -0.15) {
+        scene.fog.color.setHex(activeEvent ? activeEvent.fogHex : 0x03263e);
+        scene.fog.density = fpvState.submerged ? 0.095 : 0.048;
       } else {
-        scene.fog.color.setHex(0x093558);
-        scene.fog.density = 0.011;
+        scene.fog.color.setHex(activeEvent ? activeEvent.fogHex : 0x093558);
+        scene.fog.density = isTsunamiNow ? 0.0155 : 0.011;
       }
     }
 
@@ -1622,21 +1801,24 @@
       const col = oceanWaterGeo.attributes.color;
       const isTsunami = Sim.state.scenario === 'TSUNAMI';
       const isStorm = Sim.state.scenario === 'STORM' || Sim.state.scenario === 'EXTREME';
-      const foamThresh = isTsunami ? 0.45 : isStorm ? 0.22 : 0.14;
-      const foamSpan = isTsunami ? 1.55 : isStorm ? 0.62 : 0.46;
+      const activeEvent = isTsunami && Sim.getActiveMegatsunami ? Sim.getActiveMegatsunami() : null;
+      const baseRgb = activeEvent ? activeEvent.waterBaseRgb : [0.015, 0.11, 0.23];
+      const crestRgb = activeEvent ? activeEvent.waterCrestRgb : [0.065, 0.45, 0.59];
+      const foamThresh = isTsunami ? 0.42 : isStorm ? 0.22 : 0.14;
+      const foamSpan = isTsunami ? (activeEvent ? 1.45 * activeEvent.simScale : 1.55) : isStorm ? 0.62 : 0.46;
 
       for (let i = 0; i < pos.count; i++) {
         const vx = pos.getX(i);
         const vz = pos.getZ(i);
         const wy = Sim.sampleWaveSurface(vx, vz);
         pos.setY(i, wy);
-        // Physical ocean color ramp: abyssal trough -> teal slope -> turquoise SSS -> white breaking crest foam
-        const depthNorm = Math.max(0, Math.min(1, (wy + 1.0) / 2.2));
+        // Geography-matched ocean color ramp: abyssal trough -> fjord/lake/sea crest -> white breaking foam
+        const depthNorm = Math.max(0, Math.min(1, (wy + 1.0) / (isTsunami ? 3.2 : 2.2)));
         const foam = Math.max(0, Math.min(1, (wy - foamThresh) / foamSpan));
         const fPow = foam * foam;
-        const r = (isTsunami ? 0.01 : 0.015) + depthNorm * 0.05 + fPow * 0.90;
-        const g = 0.11 + depthNorm * (isTsunami ? 0.40 : 0.34) + fPow * 0.56;
-        const b = 0.23 + depthNorm * 0.36 + fPow * 0.44;
+        const r = baseRgb[0] + depthNorm * (crestRgb[0] - baseRgb[0]) + fPow * 0.90;
+        const g = baseRgb[1] + depthNorm * (crestRgb[1] - baseRgb[1]) + fPow * 0.66;
+        const b = baseRgb[2] + depthNorm * (crestRgb[2] - baseRgb[2]) + fPow * 0.58;
         col.setXYZ(i, Math.min(1, r), Math.min(1, g), Math.min(1, b));
       }
       pos.needsUpdate = true;
@@ -1674,11 +1856,12 @@
         sprayPoints.geometry.attributes.position.needsUpdate = true;
       }
 
-      // Dramatic atmosphere shift during Storm / Tsunami
+      // Dramatic atmosphere shift during Storm / Megatsunami (matched to geography)
       if (scene.fog) {
         if (isTsunami) {
-          scene.fog.color.setHex(0x162436);
-          scene.fog.density = 0.015;
+          const ev = Sim.getActiveMegatsunami ? Sim.getActiveMegatsunami() : null;
+          scene.fog.color.setHex(ev ? ev.fogHex : 0x162436);
+          scene.fog.density = fpvState.submerged ? 0.095 : 0.0155;
         } else if (isStorm) {
           scene.fog.color.setHex(0x0b1f33);
           scene.fog.density = 0.013;
@@ -1896,6 +2079,11 @@
     applyRenderMode,
     applyAppView,
     focusCamera,
+    setFirstPerson,
+    isFirstPerson,
+    setOnFpvTelemetry,
+    setOceanAudioEnabled,
+    isOceanAudioOn: () => audioEnabled,
     zoomBy,
     setZoomRadius,
     getZoomInfo,

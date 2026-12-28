@@ -333,6 +333,7 @@
     },
     simElapsedSec: 0,
     scenarioElapsedSec: 0,
+    activeMegatsunamiId: 'lituya_1958',
     surgeRemainingSec: 0,
     emergencyStop: false,
     cutoffActive: false,
@@ -489,37 +490,185 @@
     return Math.pow(s, steepness) * 2.0 - 1.0;
   }
 
+  // Top 7 Historical Megatsunamis (simulated visualizations, OTP-protected inside TSUNAMI mode)
+  const MEGATSUNAMIS = [
+    {
+      id: 'lituya_1958',
+      rank: 1,
+      name: 'Lituya Bay',
+      region: 'Alaska, USA',
+      year: 1958,
+      runUpM: 524.6,
+      runUpLabel: '~520–524.6 m (1,720–1,721 ft)',
+      trigger: 'M7.8 earthquake rockslide into fjord',
+      fatalitiesNote: 'Record fjord run-up',
+      simScale: 1.85,
+      speedFactor: 1.28,
+      themeName: 'Glacial Fjord',
+      fogHex: 0x1a3040,
+      waterBaseRgb: [0.02, 0.14, 0.24],
+      waterCrestRgb: [0.08, 0.48, 0.58],
+    },
+    {
+      id: 'tracy_arm_2025',
+      rank: 2,
+      name: 'Tracy Arm',
+      region: 'Alaska, USA',
+      year: 2025,
+      runUpM: 481,
+      runUpLabel: '~481 m (1,578 ft)',
+      trigger: 'Landslide-triggered megatsunami',
+      fatalitiesNote: 'Not reported in reference',
+      simScale: 1.72,
+      speedFactor: 1.22,
+      themeName: 'Arctic Granite Fjord',
+      fogHex: 0x142c36,
+      waterBaseRgb: [0.015, 0.15, 0.22],
+      waterCrestRgb: [0.06, 0.50, 0.52],
+    },
+    {
+      id: 'st_helens_1980',
+      rank: 3,
+      name: 'Mount St. Helens / Spirit Lake',
+      region: 'Washington, USA',
+      year: 1980,
+      runUpM: 260,
+      runUpLabel: '~260 m (853–860 ft)',
+      trigger: 'Volcanic eruption & slope collapse',
+      fatalitiesNote: 'Part of 1980 eruption disaster',
+      simScale: 1.42,
+      speedFactor: 1.15,
+      themeName: 'Volcanic Ash Lake',
+      fogHex: 0x26211e,
+      waterBaseRgb: [0.05, 0.09, 0.11],
+      waterCrestRgb: [0.28, 0.30, 0.28],
+    },
+    {
+      id: 'vajont_1963',
+      rank: 4,
+      name: 'Vajont Dam',
+      region: 'Italy',
+      year: 1963,
+      runUpM: 250,
+      runUpLabel: '~235–250 m (771–820+ ft)',
+      trigger: 'Massive reservoir landslide overtopping',
+      fatalitiesNote: 'Nearly 2,000 deaths',
+      simScale: 1.38,
+      speedFactor: 1.18,
+      themeName: 'Alpine Reservoir Storm',
+      fogHex: 0x162928,
+      waterBaseRgb: [0.02, 0.14, 0.16],
+      waterCrestRgb: [0.08, 0.44, 0.40],
+    },
+    {
+      id: 'taan_fiord_2015',
+      rank: 5,
+      name: 'Taan Fiord / Icy Bay',
+      region: 'Alaska, USA',
+      year: 2015,
+      runUpM: 193,
+      runUpLabel: '~184–193 m (603–633 ft)',
+      trigger: 'Rockslide into glacial fiord',
+      fatalitiesNote: 'No reported fatalities',
+      simScale: 1.24,
+      speedFactor: 1.08,
+      themeName: 'Icy Bay Glacier',
+      fogHex: 0x182b42,
+      waterBaseRgb: [0.02, 0.13, 0.28],
+      waterCrestRgb: [0.10, 0.46, 0.62],
+    },
+    {
+      id: 'ambon_1674',
+      rank: 6,
+      name: 'Ambon Island / Banda Sea',
+      region: 'Indonesia',
+      year: 1674,
+      runUpM: 100,
+      runUpLabel: 'Up to ~100 m (328–330 ft)',
+      trigger: 'Earthquake-triggered landslide',
+      fatalitiesNote: 'Over 2,000 deaths',
+      simScale: 1.02,
+      speedFactor: 1.0,
+      themeName: 'Tropical Banda Sea',
+      fogHex: 0x0b2a3e,
+      waterBaseRgb: [0.01, 0.14, 0.30],
+      waterCrestRgb: [0.04, 0.56, 0.66],
+    },
+    {
+      id: 'storfjorden_1731',
+      rank: 7,
+      name: 'Storfjorden',
+      region: 'Stranda, Norway',
+      year: 1731,
+      runUpM: 100,
+      runUpLabel: 'Up to ~100 m (330 ft)',
+      trigger: 'Landslide wave off Stranda',
+      fatalitiesNote: '17 deaths',
+      simScale: 1.0,
+      speedFactor: 0.98,
+      themeName: 'Nordic Fjord',
+      fogHex: 0x111d30,
+      waterBaseRgb: [0.015, 0.09, 0.22],
+      waterCrestRgb: [0.08, 0.36, 0.52],
+    },
+  ];
+
+  function getActiveMegatsunami() {
+    return MEGATSUNAMIS.find((e) => e.id === state.activeMegatsunamiId) || MEGATSUNAMIS[0];
+  }
+
+  function selectMegatsunami(eventId) {
+    const found = MEGATSUNAMIS.find((e) => e.id === eventId);
+    if (!found) return false;
+    state.activeMegatsunamiId = found.id;
+    state.scenarioElapsedSec = 0;
+    if (state.tsunamiAuthorized && state.scenario === 'TSUNAMI') {
+      pushAlert(
+        'High',
+        `MEGATSUNAMI #${found.rank}: ${found.name} (${found.year})`,
+        `${found.runUpLabel} • ${found.trigger}. (Simulated visualization)`,
+        'BUOY',
+        800
+      );
+    }
+    return found;
+  }
+
   // Returns exact 3-phase tsunami surface offset (Drawdown -> Massive Solitary Bore -> Soliton Train)
   function sampleTsunamiWave(along, cross, tSec, ampUnits) {
-    const cycle = tSec % 30.0;
+    const ev = getActiveMegatsunami();
+    const scale = ev ? ev.simScale : 1.0;
+    const spd = ev ? ev.speedFactor : 1.0;
+    const cycle = (tSec * spd) % 30.0;
     // Phase 1: Sea visibly recedes / draws down (0–5.5 s)
     if (cycle < 5.5) {
       const p = cycle / 5.5;
-      const drawdown = -Math.sin(p * Math.PI * 0.85) * ampUnits * 0.95;
-      return drawdown + Math.sin(cross * 0.16 - tSec * 1.1) * 0.12;
+      const drawdown = -Math.sin(p * Math.PI * 0.85) * ampUnits * 0.95 * Math.min(1.45, scale * 0.88);
+      return drawdown + Math.sin(cross * 0.16 - tSec * 1.1) * 0.14;
     }
     // Phase 2: Giant traveling solitary sech² tsunami bore wall (5.5–17.5 s)
     if (cycle < 17.5) {
       const p = (cycle - 5.5) / 12.0;
-      const frontX = -42 + p * 84;
+      const frontX = -44 + p * 88;
       const dist = along - frontX;
-      const sech = 1.0 / Math.cosh(dist * 0.13);
-      const wall = sech * sech * ampUnits * 2.45;
+      const sech = 1.0 / Math.cosh(dist * 0.125);
+      const wall = sech * sech * ampUnits * 2.65 * scale;
       // Sharp plunging front lip turbulence
-      const lip = Math.exp(-Math.pow(dist + 2.8, 2) / 14) * ampUnits * 0.58 * Math.cos(cross * 0.48 - tSec * 2.6);
-      const drawdownPre = dist < 0 ? 0 : -Math.exp(-Math.pow(dist - 12, 2) / 60) * ampUnits * 0.65;
+      const lip = Math.exp(-Math.pow(dist + 2.8, 2) / 13) * ampUnits * 0.65 * scale * Math.cos(cross * 0.48 - tSec * 2.8);
+      const drawdownPre = dist < 0 ? 0 : -Math.exp(-Math.pow(dist - 13, 2) / 62) * ampUnits * 0.72 * scale;
       return wall + lip + drawdownPre;
     }
     // Phase 3: High-energy decaying trailing soliton train (17.5–30 s)
-    const decay = Math.exp(-(cycle - 17.5) * 0.11);
-    const train = Math.sin(along * 0.24 - tSec * 2.2) * ampUnits * 0.92 * decay;
-    const secondary = trochoid(cross * 0.34 - tSec * 1.85, 2.2) * ampUnits * 0.35 * decay;
+    const decay = Math.exp(-(cycle - 17.5) * 0.105);
+    const train = Math.sin(along * 0.24 - tSec * 2.2) * ampUnits * 1.02 * scale * decay;
+    const secondary = trochoid(cross * 0.34 - tSec * 1.85, 2.2) * ampUnits * 0.38 * scale * decay;
     return train + secondary;
   }
 
   function getTsunamiPhaseLabel() {
     if (state.scenario !== 'TSUNAMI') return '';
-    const cycle = (state.scenarioElapsedSec || 0) % 30.0;
+    const ev = getActiveMegatsunami();
+    const cycle = ((state.scenarioElapsedSec || 0) * (ev ? ev.speedFactor : 1.0)) % 30.0;
     if (cycle < 5.5) return 'PHASE 1: SEA DRAWDOWN (RECEDING)';
     if (cycle < 17.5) return 'PHASE 2: SOLITARY BORE WALL IMPACT';
     return 'PHASE 3: TRAILING SOLITON TRAIN';
@@ -1238,11 +1387,14 @@
   global.WaveGuardSim = {
     DIMENSIONS,
     SCENARIOS,
+    MEGATSUNAMIS,
     DEFAULT_THRESHOLDS,
     COMPONENT_CATALOG,
     state,
     sampleWaveSurface,
     getTsunamiPhaseLabel,
+    getActiveMegatsunami,
+    selectMegatsunami,
     step,
     applyScenario,
     triggerWaveSurge,

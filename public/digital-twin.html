@@ -403,7 +403,45 @@
         <button data-cam="CLOSEUP" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">CLOSE-UP</button>
         <button data-cam="FULL" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">FULL SYS</button>
         <button data-cam="CINEMATIC" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-slate-400 hover:text-white">CINEMATIC</button>
+        <button id="btn-fpv-mode" type="button" class="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-red-950/90 text-red-200 border border-red-400/50 hover:bg-red-800 ml-0.5" title="Ride the waves at waterline eye level (drag to look around)">1ST PERSON</button>
         <button data-cam="RESET" class="cam-btn px-2 py-0.5 rounded text-[9px] font-mono font-semibold text-amber-300 hover:text-white">RESET</button>
+      </div>
+
+      <!-- Underwater Engulfment Wash (visible in 1st-Person View when crest sweeps overhead) -->
+      <div id="fpv-underwater-wash" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-150" style="background: radial-gradient(circle at 50% 45%, rgba(14, 116, 144, 0.38), rgba(3, 28, 44, 0.78));"></div>
+
+      <!-- Authorized 7 Historical Megatsunamis Experience Panel (shown once TSUNAMI OTP is unlocked) -->
+      <div id="megatsunami-hud" class="hidden absolute bottom-12 left-2.5 z-20 hud-panel rounded-xl p-2.5 w-[390px] max-w-[92vw] border border-red-500/60 space-y-2 text-[10px] font-mono shadow-2xl">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[8.5px] font-bold tracking-widest text-red-300 uppercase">Top 7 Megatsunamis • Simulated Visualization</div>
+            <div id="mega-title" class="text-xs font-display font-bold text-white leading-tight">#1 Lituya Bay, Alaska (1958)</div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btn-mega-audio" type="button" class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-[9px] font-bold text-sky-200 hover:border-sky-400" title="Toggle synthesized ocean surf & sub-bass rumble">SOUND OFF</button>
+            <button id="btn-mega-fpv" type="button" class="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-bold text-[9px]" title="Drop to waterline first-person view looking up at the oncoming wave wall">ENTER FPV</button>
+          </div>
+        </div>
+        <div id="mega-event-chips" class="flex flex-wrap gap-1"></div>
+        <div class="grid grid-cols-3 gap-1.5 text-center text-[9px]">
+          <div class="rounded bg-obsidian-950/90 border border-slate-800 py-1 px-1">
+            <div class="text-[7.5px] text-slate-400 uppercase">Run-Up Height</div>
+            <div id="mega-runup" class="text-cyan-300 font-bold leading-tight">~520–524.6 m</div>
+          </div>
+          <div class="rounded bg-obsidian-950/90 border border-slate-800 py-1 px-1">
+            <div class="text-[7.5px] text-slate-400 uppercase">Theme</div>
+            <div id="mega-theme" class="text-teal-300 font-bold leading-tight">Glacial Fjord</div>
+          </div>
+          <div class="rounded bg-obsidian-950/90 border border-slate-800 py-1 px-1">
+            <div class="text-[7.5px] text-slate-400 uppercase">Impact / Record</div>
+            <div id="mega-fatalities" class="text-amber-300 font-bold leading-tight">Record run-up</div>
+          </div>
+        </div>
+        <div id="mega-trigger" class="text-[9px] text-slate-300 leading-snug">M7.8 earthquake rockslide into fjord</div>
+        <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-[8.5px]">
+          <span id="mega-phase" class="font-bold text-red-300 uppercase">PHASE 1: SEA DRAWDOWN</span>
+          <span id="mega-fpv-hint" class="text-slate-400">Drag mouse to look around in FPV</span>
+        </div>
       </div>
 
       <!-- Floating Ocean Showroom Controls (shown only in SHOWROOM view) -->

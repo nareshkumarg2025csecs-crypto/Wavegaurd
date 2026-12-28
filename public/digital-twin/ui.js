@@ -860,8 +860,96 @@
     document.querySelectorAll('.js-reset-sim').forEach((b) => b.addEventListener('click', () => { Sim.resetSimulation(); syncEnvSlidersToState(); syncHud(); }));
     document.querySelectorAll('.js-restore-normal').forEach((b) => b.addEventListener('click', () => { Sim.restoreNormalConditions(); syncEnvSlidersToState(); syncHud(); }));
 
-    // Scenario Buttons (TSUNAMI strictly requires Lab Engineer ID + 6-digit MySQL OTP!)
+    // Scenario Buttons + Top 7 Megatsunamis FPV Experience (OTP strictly enforced!)
     const TSUNAMI_API = `${global.location.protocol}//${global.location.hostname || 'localhost'}:8008/api/v1/tsunami`;
+    const urlParamsInit = new URLSearchParams(global.location.search);
+    const pendingMegaEventId = urlParamsInit.get('event') || 'lituya_1958';
+    const pendingMegaFpv = urlParamsInit.get('view') === 'fpv';
+
+    const syncMegatsunamiHud = () => {
+      const hud = $('megatsunami-hud');
+      if (!hud) return;
+      const show = Sim.state.scenario === 'TSUNAMI' && Sim.state.tsunamiAuthorized;
+      hud.classList.toggle('hidden', !show);
+      if (!show || !Sim.getActiveMegatsunami) return;
+      const ev = Sim.getActiveMegatsunami();
+      setText('mega-title', `#${ev.rank} ${ev.name}, ${ev.region} (${ev.year})`);
+      setText('mega-runup', ev.runUpLabel.split(' (')[0]);
+      setText('mega-theme', ev.themeName);
+      setText('mega-fatalities', ev.fatalitiesNote);
+      setText('mega-trigger', ev.trigger);
+      setText('mega-phase', Sim.getTsunamiPhaseLabel() || 'ACTIVE');
+      const fpvBtn = $('btn-mega-fpv');
+      const topFpvBtn = $('btn-fpv-mode');
+      const fpvOn = Scene && Scene.isFirstPerson && Scene.isFirstPerson();
+      if (fpvBtn) {
+        fpvBtn.textContent = fpvOn ? 'EXIT FPV' : 'ENTER FPV';
+        fpvBtn.classList.toggle('bg-cyan-500', fpvOn);
+        fpvBtn.classList.toggle('text-slate-950', fpvOn);
+        fpvBtn.classList.toggle('bg-red-600', !fpvOn);
+        fpvBtn.classList.toggle('text-white', !fpvOn);
+      }
+      if (topFpvBtn) {
+        topFpvBtn.textContent = fpvOn ? 'EXIT FPV' : '1ST PERSON';
+      }
+      const chipsWrap = $('mega-event-chips');
+      if (chipsWrap && Sim.MEGATSUNAMIS) {
+        chipsWrap.innerHTML = '';
+        Sim.MEGATSUNAMIS.forEach((m) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = m.id === ev.id
+            ? 'px-1.5 py-0.5 rounded text-[8.5px] font-bold bg-red-500 text-white border border-red-300'
+            : 'px-1.5 py-0.5 rounded text-[8.5px] font-semibold bg-obsidian-950 text-slate-300 border border-slate-700 hover:border-red-400';
+          b.textContent = `#${m.rank} ${m.name.split(' / ')[0].split(' ')[0]} ${Math.round(m.runUpM)}m`;
+          b.title = `${m.name} (${m.year}) — ${m.runUpLabel}`;
+          b.addEventListener('click', () => {
+            Sim.selectMegatsunami(m.id);
+            syncMegatsunamiHud();
+          });
+          chipsWrap.appendChild(b);
+        });
+      }
+    };
+
+    if (Scene && Scene.setOnFpvTelemetry) {
+      Scene.setOnFpvTelemetry((info) => {
+        const wash = $('fpv-underwater-wash');
+        if (wash) {
+          wash.style.opacity = info.submerged ? String(Math.min(0.92, 0.45 + info.submergeDepth * 0.25)) : '0';
+        }
+        if (Sim.state.scenario === 'TSUNAMI') {
+          setText('mega-phase', Sim.getTsunamiPhaseLabel() || 'ACTIVE');
+          const hint = $('mega-fpv-hint');
+          if (hint) {
+            hint.textContent = info.submerged
+              ? 'UNDERWATER ENGULFMENT — HOLD ON'
+              : `Eye ${info.eyeY.toFixed(1)}u • Ahead ${(info.wallDelta >= 0 ? '+' : '')}${info.wallDelta.toFixed(1)}u`;
+          }
+        }
+      });
+    }
+
+    const toggleFpv = () => {
+      if (!Scene || !Scene.setFirstPerson) return;
+      const next = !Scene.isFirstPerson();
+      Scene.setFirstPerson(next);
+      if (!next) {
+        const wash = $('fpv-underwater-wash');
+        if (wash) wash.style.opacity = '0';
+      }
+      syncMegatsunamiHud();
+    };
+    $('btn-mega-fpv')?.addEventListener('click', toggleFpv);
+    $('btn-fpv-mode')?.addEventListener('click', toggleFpv);
+
+    $('btn-mega-audio')?.addEventListener('click', () => {
+      if (!Scene || !Scene.setOceanAudioEnabled) return;
+      const on = Scene.setOceanAudioEnabled(!Scene.isOceanAudioOn());
+      const btn = $('btn-mega-audio');
+      if (btn) btn.textContent = on ? 'SOUND ON' : 'SOUND OFF';
+    });
+
     const openTsunamiModal = () => {
       const m = $('tsunami-otp-modal');
       if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
@@ -911,9 +999,12 @@
         const data = await resp.json();
         if (!resp.ok || !data.ok || !data.authorized) throw new Error(data.detail || `HTTP ${resp.status}`);
         closeTsunamiModal();
+        if (pendingMegaEventId && Sim.selectMegatsunami) Sim.selectMegatsunami(pendingMegaEventId);
         Sim.applyScenario('TSUNAMI', true);
-        if (Scene && Scene.setViewMode) Scene.setViewMode('SHOWROOM');
+        if (Scene && Scene.applyAppView) Scene.applyAppView('SHOWROOM');
+        if (pendingMegaFpv && Scene && Scene.setFirstPerson) Scene.setFirstPerson(true);
         syncEnvSlidersToState();
+        syncMegatsunamiHud();
         syncHud();
       } catch (err) {
         setText('tsunami-otp-status', `LOCKED: ${err.message || err}`);
@@ -930,23 +1021,33 @@
           return;
         } else {
           Sim.applyScenario(sc);
+          if (sc !== 'TSUNAMI' && Scene && Scene.setFirstPerson && Scene.isFirstPerson()) {
+            Scene.setFirstPerson(false);
+          }
         }
         syncEnvSlidersToState();
+        syncMegatsunamiHud();
         syncHud();
       });
     });
 
-    // Honor URL ?scenario= link from CesiumJS Ocean Map
+    // Honor URL ?scenario=&event=&view=fpv link from CesiumJS Ocean Map
     try {
-      const urlSc = (new URLSearchParams(global.location.search).get('scenario') || '').toUpperCase();
+      const urlSc = (urlParamsInit.get('scenario') || '').toUpperCase();
       if (urlSc === 'TSUNAMI') {
-        setTimeout(openTsunamiModal, 450);
+        if (pendingMegaEventId && Sim.selectMegatsunami) Sim.selectMegatsunami(pendingMegaEventId);
+        setTimeout(openTsunamiModal, 420);
       } else if (urlSc && Sim.SCENARIOS[urlSc]) {
         Sim.applyScenario(urlSc);
-        if (Scene && Scene.setViewMode) Scene.setViewMode('SHOWROOM');
+        if (Scene && Scene.applyAppView) Scene.applyAppView('SHOWROOM');
         syncEnvSlidersToState();
       }
     } catch (_) { /* ignore */ }
+    setInterval(() => {
+      if (Sim.state.scenario === 'TSUNAMI' && Sim.state.tsunamiAuthorized) {
+        setText('mega-phase', Sim.getTsunamiPhaseLabel() || 'ACTIVE');
+      }
+    }, 600);
 
     // Original Left-Rail Wave Tank Sliders (synced with Custom Env!)
     $('slider-freq')?.addEventListener('input', (e) => {
