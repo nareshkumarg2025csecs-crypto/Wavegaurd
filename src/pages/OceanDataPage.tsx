@@ -27,6 +27,7 @@ import {
 } from 'recharts';
 import { Card } from '../components/ui/Card';
 import { CesiumGodEyeMap, type GlobalDevicePin } from '../components/CesiumGodEyeMap';
+import { OCEAN_ELEMENTS } from '../components/oceanElementsCatalog';
 import { cn } from '../lib/utils';
 import type { DeviceLocationRecord } from './LocationPage';
 
@@ -115,6 +116,15 @@ export const OceanDataPage: React.FC = () => {
   const [sst, setSst] = useState<GridPayload | null>(null);
   const [salinity, setSalinity] = useState<GridPayload | null>(null);
   const [chlorophyll, setChlorophyll] = useState<GridPayload | null>(null);
+  const [liveWind, setLiveWind] = useState<{
+    timestamp?: string;
+    wind_speed_ms: number | null;
+    wind_speed_kt: number | null;
+    wind_direction_deg: number | null;
+    wind_gusts_ms: number | null;
+    u_ms: number | null;
+    v_ms: number | null;
+  } | null>(null);
   const [depthNote, setDepthNote] = useState<string | null>(null);
   const [mapDevices, setMapDevices] = useState<GlobalDevicePin[]>([]);
   const [mapMode, setMapMode] = useState<'3d' | '2d'>('3d');
@@ -135,10 +145,11 @@ export const OceanDataPage: React.FC = () => {
     const lonMax = Math.min(175, regionLon + 3.0);
 
     try {
-      const [stR, dsR, wR, tR, sR, cR, devR] = await Promise.all([
+      const [stR, dsR, wR, windR, tR, sR, cR, devR] = await Promise.all([
         fetch(`${API_BASE}/api/ocean/status`).then((r) => r.json()).catch(() => null),
         fetch(`${API_BASE}/api/ocean/datasets`).then((r) => r.json()).catch(() => null),
         fetch(`${API_BASE}/api/ocean/waves?lat=${regionLat}&lon=${regionLon}&forecast_days=3`).then((r) => r.json()).catch(() => null),
+        fetch(`${API_BASE}/api/ocean/wind?lat=${regionLat}&lon=${regionLon}&forecast_days=2`).then((r) => r.json()).catch(() => null),
         fetch(`${API_BASE}/api/ocean/temperature?lat_min=${latMin}&lat_max=${latMax}&lon_min=${lonMin}&lon_max=${lonMax}`).then((r) => r.json()).catch(() => null),
         fetch(`${API_BASE}/api/ocean/salinity?lat_min=${latMin}&lat_max=${latMax}&lon_min=${lonMin}&lon_max=${lonMax}`).then((r) => r.json()).catch(() => null),
         fetch(`${API_BASE}/api/ocean/chlorophyll?lat_min=${latMin}&lat_max=${latMax}&lon_min=${lonMin}&lon_max=${lonMax}`).then((r) => r.json()).catch(() => null),
@@ -154,6 +165,7 @@ export const OceanDataPage: React.FC = () => {
         const matchIdx = wR.series.findIndex((s: WaveSample) => s.timestamp.slice(0, 13) === nowHour);
         setTimeIdx(matchIdx >= 0 ? matchIdx : 0);
       }
+      if (windR?.ok && windR.current) setLiveWind(windR.current);
       if (tR) setSst(tR);
       if (sR) setSalinity(sR);
       if (cR) setChlorophyll(cR);
@@ -344,8 +356,8 @@ export const OceanDataPage: React.FC = () => {
         )}
       </Card>
 
-      {/* Live Ocean Conditions KPI Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+      {/* Live Ocean Conditions KPI Grid (Waves, Currents, Wind, SST, Salinity, Chl-a) */}
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
         {[
           {
             label: 'Sig. Wave Height',
@@ -364,9 +376,22 @@ export const OceanDataPage: React.FC = () => {
           {
             label: 'Current Speed',
             val: activeSample?.current_speed_ms != null ? `${activeSample.current_speed_ms.toFixed(2)} m/s` : '—',
-            sub: activeSample?.current_direction_deg != null ? `→ ${activeSample.current_direction_deg}°` : 'Surface (0m)',
+            sub:
+              activeSample?.current_u_ms != null && activeSample?.current_v_ms != null
+                ? `u:${activeSample.current_u_ms.toFixed(2)} v:${activeSample.current_v_ms.toFixed(2)}`
+                : 'Surface (0m)',
             icon: Wind,
             color: 'text-ocean-teal',
+          },
+          {
+            label: 'Live Wind (10m)',
+            val: liveWind?.wind_speed_ms != null ? `${liveWind.wind_speed_ms.toFixed(1)} m/s` : '—',
+            sub:
+              liveWind?.wind_gusts_ms != null
+                ? `${liveWind.wind_speed_kt?.toFixed(1) ?? '—'} kt • G ${liveWind.wind_gusts_ms.toFixed(1)}`
+                : 'Open-Meteo Wind',
+            icon: Wind,
+            color: 'text-ocean-indigo',
           },
           {
             label: 'NOAA SST (Mean)',
@@ -443,6 +468,7 @@ export const OceanDataPage: React.FC = () => {
           defaultShowOceanPanel={false}
           defaultShowPorts
           defaultShowWaveSim
+          defaultShowFleet
         />
       </Card>
 
@@ -556,6 +582,42 @@ export const OceanDataPage: React.FC = () => {
             </a>
           </div>
         )}
+      </Card>
+
+      {/* 13 Ocean & Maritime Elements Catalog (Illustrative — NOT Live AIS) */}
+      <Card
+        title={`Ocean & Maritime Elements (${OCEAN_ELEMENTS.length} Assets)`}
+        subtitle="Cargo, container ships, LNG tankers, research vessels, patrol boats, fishing trawlers, tugs, autonomous submarines, ROVs, weather buoys, subsea cable & protected marine zones. Paths are ILLUSTRATIVE (not live AIS tracking)."
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-[10px] uppercase tracking-wider text-muted border-b border-border">
+              <tr>
+                <th className="py-2 pr-3">Element</th>
+                <th className="py-2 pr-3">Category</th>
+                <th className="py-2 pr-3">Depth / Speed</th>
+                <th className="py-2 pr-3">Role</th>
+                <th className="py-2">WAVEGUARD Safety Relevance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {OCEAN_ELEMENTS.map((el) => (
+                <tr key={el.id} className="hover:bg-white/[0.03] align-top">
+                  <td className="py-2 pr-3 font-semibold text-heading whitespace-nowrap">
+                    <span className="inline-block h-2 w-2 rounded-full mr-2" style={{ backgroundColor: el.color }} />
+                    {el.name}
+                  </td>
+                  <td className="py-2 pr-3 text-slate-300 whitespace-nowrap">{el.category}</td>
+                  <td className="py-2 pr-3 font-mono text-primary whitespace-nowrap">
+                    {el.depthM === 0 ? 'Surface' : `${el.depthM} m`} • {el.speedKt} kt
+                  </td>
+                  <td className="py-2 pr-3 text-body max-w-[260px]">{el.role}</td>
+                  <td className="py-2 text-amber-300/90 max-w-[260px]">{el.safetyZoneNote}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       {/* Authoritative Scientific Source Registry */}

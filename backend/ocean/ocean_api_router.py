@@ -147,3 +147,27 @@ async def ocean_sea_level(svc: OceanDataService = Depends(get_ocean_service)) ->
 @router.get("/observations")
 async def ocean_observations(svc: OceanDataService = Depends(get_ocean_service)) -> dict:
     return svc.get_observations()
+
+
+@router.get("/wind")
+async def ocean_wind(
+    lat: float = Query(default=DEFAULT_REGION["center_lat"], ge=-90.0, le=90.0),
+    lon: float = Query(default=DEFAULT_REGION["center_lon"], ge=-180.0, le=180.0),
+    forecast_days: int = Query(default=3, ge=1, le=7),
+    svc: OceanDataService = Depends(get_ocean_service),
+) -> dict:
+    return await svc.get_wind(lat, lon, forecast_days)
+
+
+@router.get("/wind-grid")
+async def ocean_wind_grid(
+    lat_min: float = Query(default=DEFAULT_REGION["lat_min"], ge=-90.0, le=90.0),
+    lat_max: float = Query(default=DEFAULT_REGION["lat_max"], ge=-90.0, le=90.0),
+    lon_min: float = Query(default=DEFAULT_REGION["lon_min"], ge=-180.0, le=180.0),
+    lon_max: float = Query(default=DEFAULT_REGION["lon_max"], ge=-180.0, le=180.0),
+    svc: OceanDataService = Depends(get_ocean_service),
+) -> dict:
+    try:
+        return await svc.get_wind_grid(lat_min, lat_max, lon_min, lon_max)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

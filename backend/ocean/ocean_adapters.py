@@ -254,6 +254,172 @@ class OpenMeteoMarineAdapter:
         return payload
 
 
+class OpenMeteoWindAdapter:
+    """Live NO-AUTH 10m surface wind speed, direction, and gusts via Open-Meteo Weather API."""
+
+    meta = DATASET_REGISTRY["open_meteo_wind"]
+    BASE_URL = "https://api.open-meteo.com/v1/forecast"
+
+    def __init__(self, cache: OceanCache) -> None:
+        self.cache = cache
+
+    async def get_point_wind(self, lat: float, lon: float, forecast_days: int = 3) -> Dict[str, Any]:
+        days = max(1, min(7, forecast_days))
+        key = f"openmeteo:wind:pt:{lat:.2f}:{lon:.2f}:{days}"
+        cached = self.cache.get(key, ttl_sec=900)
+        if cached:
+            return cached
+
+        params = {
+            "latitude": round(lat, 4),
+            "longitude": round(lon, 4),
+            "current": "wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+            "hourly": "wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+            "wind_speed_unit": "ms",
+            "forecast_days": days,
+            "timezone": "GMT",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                resp = await client.get(self.BASE_URL, params=params)
+                resp.raise_for_status()
+                raw = resp.json()
+        except Exception as exc:
+            stale = self.cache.get(key, allow_stale=True)
+            if stale:
+                stale["warning"] = f"Live wind fetch failed ({exc}); serving cached wind data."
+                return stale
+            return {"ok": False, "status": "UNAVAILABLE", "data_type": "FORECAST", "dataset": self.meta, "error": str(exc), "series": []}
+
+        cur = raw.get("current", {})
+        c_spd = cur.get("wind_speed_10m")
+        c_dir_from = cur.get("wind_direction_10m")
+        # Convert meteorological "from" direction to vector "toward" direction for arrows
+        c_dir_toward = (c_dir_from + 180.0) % 360.0 if c_dir_from is not None else None
+        cu, cv = speed_dir_to_uv(c_spd, c_dir_toward)
+        current_item = {
+            "timestamp": f"{cur['time']}:00Z" if cur.get("time") and len(cur["time"]) == 16 else cur.get("time"),
+            "wind_speed_ms": c_spd,
+            "wind_speed_kt": round(c_spd * 1.94384, 2) if c_spd is not None else None,
+            "wind_direction_deg": c_dir_from,
+            "wind_gusts_ms": cur.get("wind_gusts_10m"),
+            "u_ms": cu,
+            "v_ms": cv,
+        }
+
+        hourly = raw.get("hourly", {})
+        times = hourly.get("time", [])
+        series: List[Dict[str, Any]] = []
+        for idx, ts in enumerate(times):
+            spd = (hourly.get("wind_speed_10m") or [None] * len(times))[idx]
+            wdir = (hourly.get("wind_direction_10m") or [None] * len(times))[idx]
+            gust = (hourly.get("wind_gusts_10m") or [None] * len(times))[idx]
+            series.append({
+                "timestamp": f"{ts}:00Z" if len(ts) == 16 else ts,
+                "wind_speed_ms": spd,
+                "wind_speed_kt": round(spd * 1.94384, 2) if spd is not None else None,
+                "wind_direction_deg": wdir,
+                "wind_gusts_ms": gust,
+            })
+
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "status": "LIVE",
+            "data_type": "FORECAST",
+            "cached": False,
+            "fetched_at": _utc_now_iso(),
+            "dataset": self.meta,
+            "query": {"lat": lat, "lon": lon, "forecast_days": days},
+            "units": {"wind_speed_ms": "m/s", "wind_speed_kt": "knots", "wind_direction_deg": "deg (from)", "wind_gusts_ms": "m/s"},
+            "current": current_item,
+            "series": series,
+        }
+        self.cache.set(key, payload, payload["fetched_at"])
+        return payload
+
+    async def get_wind_vector_grid(
+        self,
+        lat_min: float,
+        lat_max: float,
+        lon_min: float,
+        lon_max: float,
+        grid_n: int = 4,
+    ) -> Dict[str, Any]:
+        lat_min, lat_max, lon_min, lon_max = validate_bbox(lat_min, lat_max, lon_min, lon_max)
+        n = max(2, min(5, grid_n))
+        key = f"openmeteo:wind:grid:{lat_min:.1f}:{lat_max:.1f}:{lon_min:.1f}:{lon_max:.1f}:{n}"
+        cached = self.cache.get(key, ttl_sec=1200)
+        if cached:
+            return cached
+
+        lats: List[float] = []
+        lons: List[float] = []
+        for i in range(n):
+            la = lat_min + (lat_max - lat_min) * (i / (n - 1))
+            for j in range(n):
+                lo = lon_min + (lon_max - lon_min) * (j / (n - 1))
+                lats.append(round(la, 3))
+                lons.append(round(lo, 3))
+
+        params = {
+            "latitude": ",".join(str(x) for x in lats),
+            "longitude": ",".join(str(x) for x in lons),
+            "current": "wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+            "wind_speed_unit": "ms",
+            "timezone": "GMT",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(self.BASE_URL, params=params)
+                resp.raise_for_status()
+                raw_list = resp.json()
+        except Exception as exc:
+            stale = self.cache.get(key, allow_stale=True)
+            if stale:
+                stale["warning"] = f"Live wind grid failed ({exc}); serving cached vectors."
+                return stale
+            return {"ok": False, "status": "UNAVAILABLE", "data_type": "FORECAST", "dataset": self.meta, "error": str(exc), "vectors": []}
+
+        if isinstance(raw_list, dict):
+            raw_list = [raw_list]
+
+        vectors: List[Dict[str, Any]] = []
+        timestamp: Optional[str] = None
+        for idx, item in enumerate(raw_list):
+            cur = item.get("current", {})
+            if cur.get("time") and not timestamp:
+                t = cur["time"]
+                timestamp = f"{t}:00Z" if len(t) == 16 else t
+            spd = cur.get("wind_speed_10m")
+            wdir_from = cur.get("wind_direction_10m")
+            wdir_toward = (wdir_from + 180.0) % 360.0 if wdir_from is not None else None
+            u_ms, v_ms = speed_dir_to_uv(spd, wdir_toward)
+            vectors.append({
+                "lat": lats[idx],
+                "lon": lons[idx],
+                "wind_speed_ms": spd,
+                "wind_speed_kt": round(spd * 1.94384, 1) if spd is not None else None,
+                "wind_direction_deg": wdir_from,
+                "wind_gusts_ms": cur.get("wind_gusts_10m"),
+                "u_ms": u_ms,
+                "v_ms": v_ms,
+            })
+
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "status": "LIVE",
+            "data_type": "FORECAST",
+            "cached": False,
+            "fetched_at": _utc_now_iso(),
+            "timestamp": timestamp,
+            "dataset": self.meta,
+            "bbox": {"lat_min": lat_min, "lat_max": lat_max, "lon_min": lon_min, "lon_max": lon_max},
+            "vectors": vectors,
+        }
+        self.cache.set(key, payload, payload["fetched_at"])
+        return payload
+
+
 class NoaaErddapAdapter:
     """Live NO-AUTH NOAA CoastWatch ERDDAP adapters (SST, VIIRS Chlorophyll-a, SMAP Salinity)."""
 

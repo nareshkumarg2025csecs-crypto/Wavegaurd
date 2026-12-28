@@ -9,6 +9,7 @@ from .ocean_adapters import (
     GebcoAdapter,
     NoaaErddapAdapter,
     OpenMeteoMarineAdapter,
+    OpenMeteoWindAdapter,
 )
 from .ocean_cache import OceanCache
 from .ocean_metadata import DEFAULT_REGION, DEPTH_LEVEL_PRESETS_M, list_datasets
@@ -19,6 +20,7 @@ class OceanDataService:
         self.cache = OceanCache()
         self.gebco = GebcoAdapter()
         self.open_meteo = OpenMeteoMarineAdapter(self.cache)
+        self.wind = OpenMeteoWindAdapter(self.cache)
         self.noaa = NoaaErddapAdapter(self.cache)
 
     def get_status(self) -> Dict[str, Any]:
@@ -36,6 +38,7 @@ class OceanDataService:
             "sources": {
                 "gebco_2026_wms": {"status": "LIVE", "auth_required": False},
                 "open_meteo_marine": {"status": "LIVE", "auth_required": False},
+                "open_meteo_wind": {"status": "LIVE", "auth_required": False},
                 "noaa_sst_blended": {"status": "LIVE", "auth_required": False},
                 "noaa_chlorophyll_viirs": {"status": "LIVE", "auth_required": False},
                 "noaa_salinity_smap": {"status": "LIVE", "auth_required": False},
@@ -84,6 +87,18 @@ class OceanDataService:
 
     async def get_waves(self, lat: float, lon: float, forecast_days: int = 3) -> Dict[str, Any]:
         return await self.open_meteo.get_point_forecast(lat, lon, forecast_days)
+
+    async def get_wind(self, lat: float, lon: float, forecast_days: int = 3) -> Dict[str, Any]:
+        return await self.wind.get_point_wind(lat, lon, forecast_days)
+
+    async def get_wind_grid(
+        self,
+        lat_min: float,
+        lat_max: float,
+        lon_min: float,
+        lon_max: float,
+    ) -> Dict[str, Any]:
+        return await self.wind.get_wind_vector_grid(lat_min, lat_max, lon_min, lon_max, grid_n=4)
 
     async def get_currents(
         self,

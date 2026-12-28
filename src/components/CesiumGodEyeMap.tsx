@@ -29,6 +29,7 @@ import {
   type OceanTileLayerDef,
 } from './oceanLayerCatalog';
 import { MARITIME_PORTS, type MaritimePort } from './portsCatalog';
+import { OCEAN_ELEMENTS, type OceanElementDef } from './oceanElementsCatalog';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
@@ -145,6 +146,7 @@ interface CesiumGodEyeMapProps {
   defaultShowOceanPanel?: boolean;
   defaultShowPorts?: boolean;
   defaultShowWaveSim?: boolean;
+  defaultShowFleet?: boolean;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -261,6 +263,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   defaultShowOceanPanel = false,
   defaultShowPorts = false,
   defaultShowWaveSim = false,
+  defaultShowFleet = false,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -269,6 +272,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const imageryLayerRef = useRef<any>(null);
   const overlayLayersRef = useRef<Map<string, any>>(new Map());
   const liveVectorDsRef = useRef<any>(null);
+  const windDsRef = useRef<any>(null);
+  const fleetDsRef = useRef<any>(null);
   const marineDsRef = useRef<any>(null);
   const portsDsRef = useRef<any>(null);
   const waveSimDsRef = useRef<any>(null);
@@ -288,6 +293,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [fullscreen, setFullscreen] = useState(false);
   const [showOceanPanel, setShowOceanPanel] = useState(defaultShowOceanPanel);
   const [showPorts, setShowPorts] = useState(defaultShowPorts);
+  const [showFleet, setShowFleet] = useState(defaultShowFleet);
+  const [selectedElement, setSelectedElement] = useState<OceanElementDef | null>(null);
   const [showWaveSim, setShowWaveSim] = useState(defaultShowWaveSim);
   const [wavePreset, setWavePreset] = useState<WaveSimPreset>('live');
   const [waveSimPlaying, setWaveSimPlaying] = useState(true);
@@ -656,6 +663,12 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           if (pId) {
             const match = MARITIME_PORTS.find((p) => p.id === pId);
             if (match) selectPortRef.current(match);
+            return;
+          }
+          const elId = picked.id.properties?.elementId?.getValue?.(Cesium.JulianDate.now());
+          if (elId) {
+            const el = OCEAN_ELEMENTS.find((x) => x.id === elId);
+            if (el) setSelectedElement(el);
             return;
           }
           const entId = String(picked.id.id ?? '');
@@ -1157,6 +1170,216 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [enabledLayerIds, loadState]);
 
+  // Live Open-Meteo 10m Wind Vectors & Gust Badges (/api/ocean/wind-grid)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (windDsRef.current) {
+      viewer.dataSources.remove(windDsRef.current, true);
+      windDsRef.current = null;
+    }
+
+    const showWind = enabledLayerIds.includes('live_wind_vectors');
+    const showGust = enabledLayerIds.includes('live_wind_gusts');
+    if (!showWind && !showGust) return;
+
+    let aborted = false;
+    fetch(`${OCEAN_API_BASE}/api/ocean/wind-grid?lat_min=10.5&lat_max=15.5&lon_min=79.5&lon_max=84.5`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (aborted || !viewerRef.current || viewerRef.current.isDestroyed() || !data?.ok || !Array.isArray(data.vectors)) return;
+        const ds = new Cesium.CustomDataSource('waveguard-live-wind');
+        for (const w of data.vectors) {
+          if (showWind && w.u_ms != null && w.v_ms != null) {
+            ds.entities.add({
+              position: Cesium.Cartesian3.fromDegrees(w.lon, w.lat, 200),
+              polyline: {
+                positions: Cesium.Cartesian3.fromDegreesArrayHeights([
+                  w.lon,
+                  w.lat,
+                  200,
+                  w.lon + w.u_ms * 0.14,
+                  w.lat + w.v_ms * 0.14,
+                  200,
+                ]),
+                width: 2.8,
+                material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.fromCssColorString('#A78BFA')),
+              },
+              label: {
+                text: `${(w.wind_speed_ms ?? 0).toFixed(1)} m/s (${(w.wind_speed_kt ?? 0).toFixed(0)}kt)`,
+                font: '600 9px Inter, sans-serif',
+                fillColor: Cesium.Color.fromCssColorString('#DDD6FE'),
+                showBackground: true,
+                backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.8),
+                backgroundPadding: new Cesium.Cartesian2(4, 2),
+                pixelOffset: new Cesium.Cartesian2(0, -10),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+              },
+            });
+          }
+          if (showGust && w.wind_gusts_ms != null) {
+            ds.entities.add({
+              position: Cesium.Cartesian3.fromDegrees(w.lon, w.lat, 240),
+              label: {
+                text: `Gust ${w.wind_gusts_ms.toFixed(1)} m/s`,
+                font: '700 9px Inter, sans-serif',
+                fillColor: Cesium.Color.fromCssColorString('#FDE68A'),
+                showBackground: true,
+                backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.82),
+                backgroundPadding: new Cesium.Cartesian2(4, 2),
+                pixelOffset: new Cesium.Cartesian2(0, 12),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+              },
+            });
+          }
+        }
+        viewerRef.current.dataSources.add(ds);
+        windDsRef.current = ds;
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+  }, [enabledLayerIds, loadState]);
+
+  // 13 Useful Ocean & Maritime Elements (Cargo, Tanker, Research, Patrol, Fishing, Tug, Sub, ROV, Cable, Zones)
+  // Explicitly labeled as Illustrative Demo (NOT live AIS tracking)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (fleetDsRef.current) {
+      viewer.dataSources.remove(fleetDsRef.current, true);
+      fleetDsRef.current = null;
+    }
+    if (!showFleet) return;
+
+    const ds = new Cesium.CustomDataSource('waveguard-ocean-fleet');
+    const t0 = performance.now();
+
+    for (let idx = 0; idx < OCEAN_ELEMENTS.length; idx++) {
+      const el = OCEAN_ELEMENTS[idx];
+      const col = Cesium.Color.fromCssColorString(el.color);
+
+      if (el.kind === 'cable' && el.path && el.path.length >= 2) {
+        const flat: number[] = [];
+        for (const [lo, la] of el.path) flat.push(lo, la, 30);
+        ds.entities.add({
+          id: `fleet-${el.id}`,
+          properties: { elementId: el.id },
+          polyline: {
+            positions: Cesium.Cartesian3.fromDegreesArrayHeights(flat),
+            width: 3,
+            material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.35, color: col }),
+          },
+          position: Cesium.Cartesian3.fromDegrees(el.path[1][0], el.path[1][1], 40),
+          label: {
+            text: 'Subsea Cable',
+            font: '600 9px Inter, sans-serif',
+            fillColor: col,
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.82),
+            backgroundPadding: new Cesium.Cartesian2(4, 2),
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3500000),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+        continue;
+      }
+
+      if (el.kind === 'sanctuary' || el.kind === 'wave_farm') {
+        const rM = el.kind === 'wave_farm' ? 6500 : 12000;
+        ds.entities.add({
+          id: `fleet-${el.id}`,
+          properties: { elementId: el.id },
+          position: Cesium.Cartesian3.fromDegrees(el.lon, el.lat, 15),
+          ellipse: {
+            semiMinorAxis: rM,
+            semiMajorAxis: rM,
+            material: col.withAlpha(el.kind === 'wave_farm' ? 0.22 : 0.16),
+            outline: true,
+            outlineColor: col.withAlpha(0.9),
+            outlineWidth: 2,
+            height: 15,
+          },
+          label: {
+            text: el.kind === 'wave_farm' ? 'Wave-Energy Pilot Zone' : 'Marine Sanctuary',
+            font: '700 9px Inter, sans-serif',
+            fillColor: Cesium.Color.WHITE,
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.85),
+            backgroundPadding: new Cesium.Cartesian2(5, 2),
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1500000),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+        continue;
+      }
+
+      const posProp =
+        el.orbitRadiusDeg && el.orbitSpeed
+          ? new Cesium.CallbackProperty(() => {
+              const ang = idx * 0.9 + ((performance.now() - t0) / 1000) * (el.orbitSpeed ?? 0.03);
+              return Cesium.Cartesian3.fromDegrees(
+                el.lon + Math.cos(ang) * (el.orbitRadiusDeg ?? 0.1),
+                el.lat + Math.sin(ang) * (el.orbitRadiusDeg ?? 0.1) * 0.75,
+                el.depthM < 0 ? 45 : 65
+              );
+            }, false)
+          : Cesium.Cartesian3.fromDegrees(el.lon, el.lat, 65);
+
+      const shortTag =
+        el.kind === 'submarine'
+          ? 'SUB'
+          : el.kind === 'rov'
+          ? 'ROV'
+          : el.kind === 'buoy'
+          ? 'BUOY'
+          : el.kind === 'container'
+          ? 'CARGO'
+          : el.kind === 'tanker'
+          ? 'TANKER'
+          : el.kind === 'research'
+          ? 'RES'
+          : el.kind === 'patrol'
+          ? 'PATROL'
+          : el.kind === 'fishing'
+          ? 'FISH'
+          : el.kind === 'tug'
+          ? 'TUG'
+          : 'SHIP';
+
+      ds.entities.add({
+        id: `fleet-${el.id}`,
+        properties: { elementId: el.id },
+        position: posProp,
+        point: {
+          pixelSize: el.category === 'Submerged' ? 9 : 10,
+          color: col,
+          outlineColor: el.category === 'Submerged' ? Cesium.Color.fromCssColorString('#030812') : Cesium.Color.WHITE,
+          outlineWidth: 1.8,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: {
+          text: `${shortTag}${el.depthM < 0 ? ` ${el.depthM}m` : ''}`,
+          font: '700 9px Inter, sans-serif',
+          fillColor: col,
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.84),
+          backgroundPadding: new Cesium.Cartesian2(4, 2),
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1800000),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+    }
+
+    viewer.dataSources.add(ds);
+    fleetDsRef.current = ds;
+  }, [loadState, showFleet]);
+
   // Illustrative Marine Life & Vessel
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -1562,6 +1785,29 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           >
             PORTS ({MARITIME_PORTS.length})
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowFleet((v) => {
+                const next = !v;
+                if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
+                  releaseCamera();
+                  viewerRef.current.camera.flyTo({
+                    destination: cesiumRef.current.Cartesian3.fromDegrees(80.62, 13.12, 160000),
+                    duration: 1.4,
+                  });
+                }
+                return next;
+              });
+            }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showFleet ? 'bg-emerald-400 text-[#030A14] border-emerald-400' : 'bg-[#040B18]/95 text-emerald-200 border-emerald-400/40 hover:border-emerald-400'
+            )}
+            title="Toggle 13 illustrative ocean elements (Cargo, Tanker, Submarine, ROV, Cable, Zones)"
+          >
+            FLEET ({OCEAN_ELEMENTS.length})
+          </button>
         </div>
 
         {isStale && (
@@ -1575,7 +1821,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             <div className="p-2.5 border-b border-slate-800 space-y-2 shrink-0 bg-[#050E1E]">
               <div className="flex items-center justify-between">
                 <span className="font-mono font-bold text-primary uppercase tracking-wider text-[10px]">
-                  25 Free Sea &amp; Ocean Layers
+                  {OCEAN_LAYER_CATALOG.length} Free Sea &amp; Ocean Layers
                 </span>
                 <div className="flex items-center gap-2">
                   {enabledLayerIds.length > 0 && (
@@ -1764,9 +2010,31 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </button>
       </div>
 
-      {/* Live Wave Simulation & Selected Port Card */}
-      {(showWaveSim || (showPorts && selectedPort)) && (
+      {/* Live Wave Simulation, Element Inspector & Selected Port Card */}
+      {(showWaveSim || (showPorts && selectedPort) || selectedElement) && (
         <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
+          {selectedElement && (
+            <div className="rounded-xl bg-[#040B18]/97 border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[9px] uppercase font-bold" style={{ color: selectedElement.color }}>
+                    {selectedElement.category} • ILLUSTRATIVE (NOT AIS)
+                  </span>
+                  <div className="text-xs font-bold text-white leading-tight">{selectedElement.name}</div>
+                </div>
+                <button type="button" onClick={() => setSelectedElement(null)} className="text-slate-400 hover:text-white">
+                  <X size={12} />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[9px] text-slate-300">
+                <span>Depth: <strong className="text-primary">{selectedElement.depthM === 0 ? 'Surface' : `${selectedElement.depthM} m`}</strong></span>
+                <span>Speed: <strong className="text-teal-300">{selectedElement.speedKt} kt</strong></span>
+                <span>Hdg: <strong className="text-sky-300">{selectedElement.headingDeg}°</strong></span>
+              </div>
+              <p className="text-[9px] text-slate-300 leading-snug">{selectedElement.role}</p>
+              <p className="text-[8.5px] text-amber-300/90 leading-snug">{selectedElement.safetyZoneNote}</p>
+            </div>
+          )}
           {showPorts && selectedPort && (
             <div className="rounded-xl bg-[#040B18]/96 border border-amber-400/45 p-2.5 text-[10px] font-mono shadow-2xl space-y-1.5">
               <div className="flex items-start justify-between gap-2">

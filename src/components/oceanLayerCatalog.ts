@@ -373,6 +373,26 @@ export const OCEAN_LAYER_CATALOG: OceanTileLayerDef[] = [
     zoomHintAltM: 1150000,
     note: 'Real-time peak/mean surface wave period in seconds.',
   },
+  {
+    id: 'live_wind_vectors',
+    label: 'Live 10m Wind Arrows (m/s)',
+    group: 'Waves & Currents',
+    kind: 'live_vector',
+    provider: 'Open-Meteo Wind',
+    credit: 'Open-Meteo Weather (ECMWF/GFS)',
+    zoomHintAltM: 1150000,
+    note: 'Real-time 10m surface wind direction & speed arrows across Bay of Bengal.',
+  },
+  {
+    id: 'live_wind_gusts',
+    label: 'Live Wind Gust Badges (m/s)',
+    group: 'Waves & Currents',
+    kind: 'live_vector',
+    provider: 'Open-Meteo Wind',
+    credit: 'Open-Meteo Weather (ECMWF/GFS)',
+    zoomHintAltM: 1150000,
+    note: 'Real-time surface wind gusts & knots indicators.',
+  },
 ];
 
 export const OCEAN_LAYER_GROUPS: OceanLayerGroup[] = [
