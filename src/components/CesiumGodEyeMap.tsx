@@ -59,6 +59,7 @@ import {
   MEGATSUNAMIS,
   type MegatsunamiEvent,
 } from './megatsunamisCatalog';
+import { TsunamiSpacePanel } from '../tsunami/TsunamiSpacePanel';
 import { cn } from '../lib/utils';
 
 const OCEAN_DEPTH_LAYERS = [
@@ -327,6 +328,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [oceanPlaying, setOceanPlaying] = useState(true);
   const [oceanCycleActive, setOceanCycleActive] = useState(false);
   const [showTsunamis, setShowTsunamis] = useState(false);
+  const [showTsunamiSpace, setShowTsunamiSpace] = useState(false);
   const [selectedTsunamiId, setSelectedTsunamiId] = useState<string>(MEGATSUNAMIS[0].id);
   const [selectedPort, setSelectedPort] = useState<MaritimePort | null>(
     defaultShowPorts ? MARITIME_PORTS[0] : null
@@ -2230,6 +2232,29 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           <button
             type="button"
             onClick={() => {
+              setShowTsunamiSpace((v) => {
+                const next = !v;
+                if (next) {
+                  setShowShipsPanel(false);
+                  setShowOceanPanel(false);
+                }
+                return next;
+              });
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
+              showTsunamiSpace
+                ? 'bg-rose-600 text-white border-rose-300 shadow-[0_0_16px_-3px_rgba(244,63,94,0.9)]'
+                : 'bg-[#040B18]/95 text-rose-200 border-rose-400/55 hover:border-rose-300'
+            )}
+            title="Launch physics-based 2D Shallow-Water Equation + Okada Tsunami Space View"
+          >
+            <Globe size={13} />
+            TSUNAMI SPACE
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setShowPorts((v) => {
                 const next = !v;
                 if (next) {
@@ -3181,6 +3206,23 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         )}
         <span className="text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
+
+      {showTsunamiSpace && loadState === 'ready' && (
+        <TsunamiSpacePanel
+          getCesium={() => cesiumRef.current}
+          getViewer={() => viewerRef.current}
+          onClose={() => setShowTsunamiSpace(false)}
+          onToggleBathymetryLayer={(enabled) => {
+            setEnabledLayerIds((prev) =>
+              enabled
+                ? prev.includes('gebco_relief')
+                  ? prev
+                  : [...prev, 'gebco_relief']
+                : prev.filter((id) => id !== 'gebco_relief')
+            );
+          }}
+        />
+      )}
 
       {loadState === 'loading' && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-[#020611]/95">
