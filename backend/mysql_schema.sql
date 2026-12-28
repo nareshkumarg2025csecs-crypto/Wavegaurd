@@ -50,3 +50,37 @@ CREATE TABLE IF NOT EXISTS locate_requests (
 
 INSERT IGNORE INTO devices (id, name, status)
 VALUES ('WAVEGUARD_001', 'WaveGuard Prototype #1', 'offline');
+
+CREATE TABLE IF NOT EXISTS lab_engineers (
+  engineer_id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  role VARCHAR(64) NOT NULL DEFAULT 'Lab Engineer',
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at VARCHAR(40) NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS signed_reports (
+  report_id VARCHAR(64) PRIMARY KEY,
+  device_id VARCHAR(64) NOT NULL,
+  port_code VARCHAR(16) NOT NULL,
+  port_name VARCHAR(120) NOT NULL,
+  data_mode VARCHAR(24) NOT NULL,
+  from_iso VARCHAR(40) NOT NULL,
+  to_iso VARCHAR(40) NOT NULL,
+  telemetry_count INT NOT NULL DEFAULT 0,
+  notes_count INT NOT NULL DEFAULT 0,
+  alerts_count INT NOT NULL DEFAULT 0,
+  prepared_by_id VARCHAR(64) NOT NULL,
+  prepared_by_name VARCHAR(120) NOT NULL,
+  payload_sha256 CHAR(64) NOT NULL,
+  signature_hmac CHAR(64) NULL,
+  approval_status ENUM('PENDING','VERIFIED','REJECTED') NOT NULL DEFAULT 'PENDING',
+  approved_by_engineer_id VARCHAR(64) NULL,
+  approved_by_name VARCHAR(120) NULL,
+  approved_by_role VARCHAR(64) NULL,
+  approval_note VARCHAR(300) NULL,
+  created_at VARCHAR(40) NOT NULL,
+  verified_at VARCHAR(40) NULL,
+  INDEX idx_signed_reports_created (created_at),
+  INDEX idx_signed_reports_status (approval_status)
+) ENGINE=InnoDB;

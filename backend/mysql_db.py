@@ -121,9 +121,59 @@ class MySQLDatabase:
                     """
                 )
                 cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS lab_engineers (
+                        engineer_id VARCHAR(64) PRIMARY KEY,
+                        name VARCHAR(120) NOT NULL,
+                        role VARCHAR(64) NOT NULL DEFAULT 'Lab Engineer',
+                        active TINYINT(1) NOT NULL DEFAULT 1,
+                        created_at VARCHAR(40) NOT NULL
+                    ) ENGINE=InnoDB
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS signed_reports (
+                        report_id VARCHAR(64) PRIMARY KEY,
+                        device_id VARCHAR(64) NOT NULL,
+                        port_code VARCHAR(16) NOT NULL,
+                        port_name VARCHAR(120) NOT NULL,
+                        data_mode VARCHAR(24) NOT NULL,
+                        from_iso VARCHAR(40) NOT NULL,
+                        to_iso VARCHAR(40) NOT NULL,
+                        telemetry_count INT NOT NULL DEFAULT 0,
+                        notes_count INT NOT NULL DEFAULT 0,
+                        alerts_count INT NOT NULL DEFAULT 0,
+                        prepared_by_id VARCHAR(64) NOT NULL,
+                        prepared_by_name VARCHAR(120) NOT NULL,
+                        payload_sha256 CHAR(64) NOT NULL,
+                        signature_hmac CHAR(64) NULL,
+                        approval_status ENUM('PENDING','VERIFIED','REJECTED') NOT NULL DEFAULT 'PENDING',
+                        approved_by_engineer_id VARCHAR(64) NULL,
+                        approved_by_name VARCHAR(120) NULL,
+                        approved_by_role VARCHAR(64) NULL,
+                        approval_note VARCHAR(300) NULL,
+                        created_at VARCHAR(40) NOT NULL,
+                        verified_at VARCHAR(40) NULL,
+                        INDEX idx_signed_reports_created (created_at),
+                        INDEX idx_signed_reports_status (approval_status)
+                    ) ENGINE=InnoDB
+                    """
+                )
+                cur.execute(
                     "INSERT IGNORE INTO devices (id, name, status) VALUES (%s, %s, %s)",
                     ("WAVEGUARD_001", "WaveGuard Prototype #1", "offline"),
                 )
+                # Seed default authorized Lab Engineer IDs (operators can add more via API)
+                now_seed = utc_now_iso()
+                for eng_id, eng_name, eng_role in (
+                    ("WG-ENG-001", "Chief Marine Engineer", "Lead Lab Engineer"),
+                    ("WG-ENG-002", "Senior Telemetry Engineer", "Lab Engineer"),
+                ):
+                    cur.execute(
+                        "INSERT IGNORE INTO lab_engineers (engineer_id, name, role, active, created_at) VALUES (%s, %s, %s, 1, %s)",
+                        (eng_id, eng_name, eng_role, now_seed),
+                    )
             conn.commit()
 
     def ping(self) -> bool:
@@ -355,6 +405,139 @@ class MySQLDatabase:
                 }
             )
         return out
+
+    # ------------------------------------------------------------------
+    # LAB ENGINEERS & DIGITALLY SIGNED REPORTS
+    # ------------------------------------------------------------------
+    def list_lab_engineers(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT engineer_id, name, role, active, created_at FROM lab_engineers WHERE active = 1 ORDER BY engineer_id"
+                )
+                return list(cur.fetchall())
+
+    def upsert_lab_engineer(self, *, engineer_id: str, name: str, role: str = "Lab Engineer") -> Dict[str, Any]:
+        ts = utc_now_iso()
+        eid = engineer_id.strip()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO lab_engineers (engineer_id, name, role, active, created_at)
+                    VALUES (%s, %s, %s, 1, %s)
+                    ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), active = 1
+                    """,
+                    (eid, name.strip(), role.strip(), ts),
+                )
+            conn.commit()
+        return {"engineer_id": eid, "name": name.strip(), "role": role.strip(), "active": 1, "created_at": ts}
+
+    def find_authorized_approver(self, approver_id: str) -> Optional[Dict[str, Any]]:
+        aid = approver_id.strip()
+        if not aid:
+            return None
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT engineer_id AS id, name, role FROM lab_engineers WHERE engineer_id = %s AND active = 1 LIMIT 1",
+                    (aid,),
+                )
+                eng = cur.fetchone()
+                if eng:
+                    return eng
+                cur.execute(
+                    "SELECT id, name, role FROM users WHERE id = %s LIMIT 1",
+                    (aid,),
+                )
+                return cur.fetchone()
+
+    def create_signed_report(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO signed_reports (
+                        report_id, device_id, port_code, port_name, data_mode,
+                        from_iso, to_iso, telemetry_count, notes_count, alerts_count,
+                        prepared_by_id, prepared_by_name, payload_sha256,
+                        approval_status, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s)
+                    """,
+                    (
+                        record["report_id"],
+                        record["device_id"],
+                        record["port_code"],
+                        record["port_name"],
+                        record["data_mode"],
+                        record["from_iso"],
+                        record["to_iso"],
+                        int(record["telemetry_count"]),
+                        int(record["notes_count"]),
+                        int(record["alerts_count"]),
+                        record["prepared_by_id"],
+                        record["prepared_by_name"],
+                        record["payload_sha256"],
+                        record["created_at"],
+                    ),
+                )
+                cur.execute("SELECT * FROM signed_reports WHERE report_id = %s", (record["report_id"],))
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def get_signed_report(self, report_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM signed_reports WHERE report_id = %s LIMIT 1", (report_id,))
+                return cur.fetchone()
+
+    def approve_signed_report(
+        self,
+        *,
+        report_id: str,
+        approver_id: str,
+        approver_name: str,
+        approver_role: str,
+        signature_hmac: str,
+        verified_at: str,
+        approval_note: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE signed_reports
+                    SET approval_status = 'VERIFIED',
+                        approved_by_engineer_id = %s,
+                        approved_by_name = %s,
+                        approved_by_role = %s,
+                        signature_hmac = %s,
+                        verified_at = %s,
+                        approval_note = %s
+                    WHERE report_id = %s
+                    """,
+                    (
+                        approver_id,
+                        approver_name,
+                        approver_role,
+                        signature_hmac,
+                        verified_at,
+                        approval_note[:300],
+                        report_id,
+                    ),
+                )
+                cur.execute("SELECT * FROM signed_reports WHERE report_id = %s LIMIT 1", (report_id,))
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def list_signed_reports(self, limit: int = 50) -> List[Dict[str, Any]]:
+        limit = max(1, min(200, int(limit)))
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM signed_reports ORDER BY created_at DESC LIMIT %s", (limit,))
+                return list(cur.fetchall())
 
     @staticmethod
     def _row_to_public_dict(row: Dict[str, Any], stale_after_sec: int = 300) -> Dict[str, Any]:

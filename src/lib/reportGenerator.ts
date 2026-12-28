@@ -1,12 +1,37 @@
 /**
  * WAVEGUARD Lab Technician Report Generator
  * Exports filtered telemetry, alerts, and experiment notes for a user-selected
- * time duration stamped with the operator's Account Name, Account ID, Device ID,
- * and a unique Report ID. Zero external libraries required.
+ * time duration stamped with:
+ * - Operator Account Name, Account ID, Device ID, and unique Report ID
+ * - Real Port Symbol crest watermark on the back side of EVERY page
+ * - Verified Digital Signature seal (GREEN TICK appears ONLY when approved by an
+ *   authorized Lab Engineer ID / Account ID and cryptographically signed in MySQL!)
  */
 import type { AlertItem, DataMode, NoteItem, TelemetryPoint, UserProfile } from '../types/waveguard';
+import { buildPortSymbolSvg, getPortByCode } from './portSymbols';
+
+export interface ReportVerificationRecord {
+  report_id: string;
+  device_id?: string;
+  port_code?: string;
+  port_name?: string;
+  prepared_by_id?: string | null;
+  prepared_by_name?: string | null;
+  payload_sha256?: string | null;
+  signature_hmac?: string | null;
+  approval_status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  approved_by_engineer_id?: string | null;
+  approved_by_name?: string | null;
+  approved_by_role?: string | null;
+  approval_note?: string | null;
+  created_at?: string | null;
+  verified_at?: string | null;
+}
 
 export interface LabReportInput {
+  reportId?: string;
+  portCode?: string;
+  verification?: ReportVerificationRecord | null;
   user: UserProfile | null;
   deviceId: string;
   mode: DataMode;
@@ -56,7 +81,7 @@ function computeStat(values: number[]): StatSummary {
   };
 }
 
-function buildReportId(): string {
+export function buildReportId(): string {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
@@ -65,6 +90,17 @@ function buildReportId(): string {
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   return `WG-RPT-${y}${m}${d}-${hh}${mm}${ss}`;
+}
+
+export function computeSummarySnapshot(telemetry: TelemetryPoint[]) {
+  return {
+    wave_height_cm: computeStat(telemetry.map((t) => t.wave_height_cm)),
+    wave_period_s: computeStat(telemetry.map((t) => t.wave_period_s)),
+    voltage_v: computeStat(telemetry.map((t) => t.voltage_v)),
+    current_a: computeStat(telemetry.map((t) => t.current_a)),
+    power_w: computeStat(telemetry.map((t) => t.power_w)),
+    tilt_abs_deg: computeStat(telemetry.map((t) => Math.abs(t.tilt_deg))),
+  };
 }
 
 function fmtNum(v: number | null, unit: string, dp = 2): string {
@@ -84,21 +120,31 @@ function triggerDownload(filename: string, content: string, mimeType: string): v
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+const GREEN_TICK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" style="flex-shrink:0">
+  <circle cx="14" cy="14" r="13" fill="#16a34a" stroke="#14532d" stroke-width="1.5"/>
+  <path d="M8 14.4 L12.2 18.6 L20.4 9.8" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
 export function buildLabReportHtml(input: LabReportInput): { html: string; reportId: string } {
-  const reportId = buildReportId();
+  const reportId = input.reportId || input.verification?.report_id || buildReportId();
   const generatedAt = new Date().toLocaleString();
   const accountName = input.user?.name || 'Unknown Account';
   const accountId = input.user?.id || 'N/A';
   const accountEmail = input.user?.email || 'N/A';
   const accountRole = input.user?.role || 'Lab Technician';
-  const sourceLabel = input.mode === 'live' ? 'LIVE HARDWARE (Supabase/MySQL)' : 'SIMULATED (Mock Generator)';
+  const sourceLabel = input.mode === 'live' ? 'LIVE HARDWARE (MySQL/ESP32)' : 'SIMULATED (Mock Generator)';
 
-  const waveStat = computeStat(input.telemetry.map((t) => t.wave_height_cm));
-  const periodStat = computeStat(input.telemetry.map((t) => t.wave_period_s));
-  const voltStat = computeStat(input.telemetry.map((t) => t.voltage_v));
-  const currStat = computeStat(input.telemetry.map((t) => t.current_a));
-  const powStat = computeStat(input.telemetry.map((t) => t.power_w));
-  const tiltStat = computeStat(input.telemetry.map((t) => Math.abs(t.tilt_deg)));
+  const port = getPortByCode(input.portCode || input.verification?.port_code || 'INMAA');
+  const watermarkSvg = buildPortSymbolSvg(port, '#0369a1');
+  const headerCrestSvg = buildPortSymbolSvg(port, '#0369a1');
+
+  const isVerified = Boolean(
+    input.verification?.approval_status === 'VERIFIED' &&
+      input.verification?.signature_hmac &&
+      input.verification?.approved_by_engineer_id
+  );
+
+  const summary = computeSummarySnapshot(input.telemetry);
 
   const notesRows = input.includeNotes
     ? input.notes
@@ -153,113 +199,173 @@ export function buildLabReportHtml(input: LabReportInput): { html: string; repor
         .join('')
     : '';
 
+  const verificationBlockHtml = isVerified
+    ? `<div class="verify-box verified">
+        <div class="verify-head">
+          ${GREEN_TICK_SVG}
+          <div>
+            <div class="verify-title">DIGITALLY VERIFIED &amp; APPROVED</div>
+            <div class="verify-sub">Recorded in WAVEGUARD MySQL Audit Ledger • Cryptographic HMAC-SHA256 Signed</div>
+          </div>
+        </div>
+        <div class="verify-grid">
+          <div><span>Approved By:</span> <strong>${escapeHtml(input.verification?.approved_by_name)} (${escapeHtml(input.verification?.approved_by_role || 'Lab Engineer')})</strong></div>
+          <div><span>Engineer / Account ID:</span> <code>${escapeHtml(input.verification?.approved_by_engineer_id)}</code></div>
+          <div><span>Verified At:</span> <strong>${escapeHtml(input.verification?.verified_at ? new Date(input.verification.verified_at).toLocaleString() : '—')}</strong> <small>(${escapeHtml(input.verification?.verified_at || '')})</small></div>
+          <div><span>SHA-256 Digest:</span> <code>${escapeHtml((input.verification?.payload_sha256 || '').slice(0, 32))}…</code></div>
+          <div style="grid-column:1 / -1"><span>HMAC-SHA256 Signature:</span> <code style="word-break:break-all">${escapeHtml(input.verification?.signature_hmac)}</code></div>
+          ${input.verification?.approval_note ? `<div style="grid-column:1 / -1"><span>Engineer Note:</span> ${escapeHtml(input.verification.approval_note)}</div>` : ''}
+        </div>
+      </div>`
+    : `<div class="verify-box pending">
+        <div class="verify-title-pending">PENDING LAB ENGINEER APPROVAL — NOT YET VERIFIED</div>
+        <div class="verify-sub">No verified digital signature is attached. An authorized Lab Engineer must approve this report (${escapeHtml(reportId)}) using their registered Engineer ID or Account ID in WAVEGUARD MySQL to stamp the green verification seal.</div>
+        ${input.verification?.payload_sha256 ? `<div style="margin-top:6px;font-size:10px"><span>Draft SHA-256 Digest:</span> <code>${escapeHtml(input.verification.payload_sha256)}</code></div>` : ''}
+      </div>`;
+
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>WAVEGUARD Lab Report — ${escapeHtml(reportId)}</title>
+  <title>WAVEGUARD Lab Report — ${escapeHtml(reportId)} (${escapeHtml(port.code)})</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 28px; background: #ffffff; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0284c7; padding-bottom: 14px; margin-bottom: 18px; }
-    .brand h1 { margin: 0; font-size: 22px; color: #0369a1; letter-spacing: 0.4px; }
-    .brand p { margin: 4px 0 0; font-size: 12px; color: #475569; }
-    .rpt-meta { text-align: right; font-size: 11px; color: #334155; }
-    .rpt-meta strong { font-size: 13px; color: #0f172a; }
-    .info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
-    .info-box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; background: #f8fafc; }
-    .info-box .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; font-weight: 700; }
-    .info-box .val { font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 3px; word-break: break-all; }
-    h2 { font-size: 14px; color: #0369a1; margin: 18px 0 8px; border-left: 4px solid #06b6d4; padding-left: 8px; }
-    table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; }
-    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
-    th { background: #e0f2fe; color: #0c4a6e; font-weight: 700; font-size: 10px; text-transform: uppercase; }
-    .note-body { color: #334155; margin-top: 3px; white-space: pre-line; }
-    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 28px; background: #ffffff; position: relative; }
+    /* Full-page centered Port Symbol Watermark on the back side of EVERY printed page */
+    .port-watermark {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.085;
+    }
+    .port-watermark svg { width: 470px; height: 470px; }
+    .doc-content { position: relative; z-index: 1; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #0284c7; padding-bottom: 14px; margin-bottom: 16px; gap: 14px; }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .header-crest svg { width: 58px; height: 58px; display: block; }
+    .brand h1 { margin: 0; font-size: 20px; color: #0369a1; letter-spacing: 0.3px; }
+    .brand p { margin: 3px 0 0; font-size: 11.5px; color: #475569; }
+    .rpt-meta { text-align: right; font-size: 10.5px; color: #334155; }
+    .rpt-meta strong { font-size: 12.5px; color: #0f172a; font-family: Consolas, monospace; }
+    .info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 16px; }
+    .info-box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 11px; background: rgba(248, 250, 252, 0.88); }
+    .info-box .lbl { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; font-weight: 700; }
+    .info-box .val { font-size: 12px; font-weight: 700; color: #0f172a; margin-top: 2px; word-break: break-all; }
+    h2 { font-size: 13.5px; color: #0369a1; margin: 16px 0 7px; border-left: 4px solid #06b6d4; padding-left: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 12px; background: rgba(255, 255, 255, 0.84); }
+    th, td { border: 1px solid #cbd5e1; padding: 5.5px 7.5px; text-align: left; vertical-align: top; }
+    th { background: rgba(224, 242, 254, 0.92); color: #0c4a6e; font-weight: 700; font-size: 9.5px; text-transform: uppercase; }
+    .note-body { color: #334155; margin-top: 2px; white-space: pre-line; }
+    .badge { display: inline-block; padding: 1.5px 6px; border-radius: 999px; font-size: 9px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
     .sev-High, .sev-critical, .sev-Critical { background: #fee2e2; color: #991b1b; }
     .sev-Warning, .sev-warning { background: #fef3c7; color: #92400e; }
-    .footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 11px; color: #475569; }
-    .sig-line { margin-top: 28px; border-top: 1px solid #334155; width: 220px; padding-top: 4px; font-size: 10px; color: #334155; }
-    @media print { body { padding: 12px; } .no-print { display: none; } }
+    .verify-box { border-radius: 10px; padding: 12px 14px; margin: 18px 0 12px; }
+    .verify-box.verified { border: 2px solid #16a34a; background: rgba(240, 253, 244, 0.94); }
+    .verify-box.pending { border: 2px dashed #d97706; background: rgba(255, 251, 235, 0.94); }
+    .verify-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .verify-title { font-size: 13.5px; font-weight: 800; color: #166534; letter-spacing: 0.4px; }
+    .verify-title-pending { font-size: 12.5px; font-weight: 800; color: #92400e; letter-spacing: 0.3px; }
+    .verify-sub { font-size: 10px; color: #475569; margin-top: 2px; }
+    .verify-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 14px; font-size: 10.5px; color: #1e293b; border-top: 1px solid #bbf7d0; padding-top: 7px; }
+    .verify-grid code { font-family: Consolas, monospace; font-size: 9.8px; color: #0f172a; background: #dcfce7; padding: 1px 4px; border-radius: 3px; }
+    .footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 10.5px; color: #475569; }
+    .sig-line { margin-top: 24px; border-top: 1px solid #334155; width: 220px; padding-top: 4px; font-size: 9.5px; color: #334155; }
+    @media print {
+      body { padding: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .port-watermark { opacity: 0.095; }
+    }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div class="brand">
-      <h1>WAVEGUARD — Laboratory Telemetry &amp; Notes Report</h1>
-      <p>Intelligent IoT Monitoring &amp; Protection System for Wave Energy Converters</p>
+  <div class="port-watermark" aria-hidden="true">${watermarkSvg}</div>
+  <div class="doc-content">
+    <div class="header">
+      <div class="header-left">
+        <div class="header-crest">${headerCrestSvg}</div>
+        <div class="brand">
+          <h1>WAVEGUARD — Laboratory Telemetry &amp; Verification Report</h1>
+          <p>Port Station: <strong>${escapeHtml(port.name)} (${escapeHtml(port.code)})</strong> • ${escapeHtml(port.basin)} • ${port.lat.toFixed(4)}°N, ${port.lon.toFixed(4)}°E</p>
+        </div>
+      </div>
+      <div class="rpt-meta">
+        <div><strong>${escapeHtml(reportId)}</strong></div>
+        <div>Generated: ${escapeHtml(generatedAt)}</div>
+        <div>Source: ${escapeHtml(sourceLabel)}</div>
+      </div>
     </div>
-    <div class="rpt-meta">
-      <div><strong>${escapeHtml(reportId)}</strong></div>
-      <div>Generated: ${escapeHtml(generatedAt)}</div>
-      <div>Source: ${escapeHtml(sourceLabel)}</div>
+
+    <div class="info-grid">
+      <div class="info-box"><div class="lbl">Account Name</div><div class="val">${escapeHtml(accountName)}</div></div>
+      <div class="info-box"><div class="lbl">Account / Technician ID</div><div class="val">${escapeHtml(accountId)}</div></div>
+      <div class="info-box"><div class="lbl">Role &amp; Email</div><div class="val">${escapeHtml(accountRole)} • ${escapeHtml(accountEmail)}</div></div>
+      <div class="info-box"><div class="lbl">Device ID</div><div class="val">${escapeHtml(input.deviceId)}</div></div>
+      <div class="info-box"><div class="lbl">Report Time From</div><div class="val">${escapeHtml(new Date(input.fromIso).toLocaleString())}</div></div>
+      <div class="info-box"><div class="lbl">Report Time To</div><div class="val">${escapeHtml(new Date(input.toIso).toLocaleString())}</div></div>
     </div>
-  </div>
 
-  <div class="info-grid">
-    <div class="info-box"><div class="lbl">Account Name</div><div class="val">${escapeHtml(accountName)}</div></div>
-    <div class="info-box"><div class="lbl">Account / Technician ID</div><div class="val">${escapeHtml(accountId)}</div></div>
-    <div class="info-box"><div class="lbl">Role &amp; Email</div><div class="val">${escapeHtml(accountRole)} • ${escapeHtml(accountEmail)}</div></div>
-    <div class="info-box"><div class="lbl">Device ID</div><div class="val">${escapeHtml(input.deviceId)}</div></div>
-    <div class="info-box"><div class="lbl">Report Time From</div><div class="val">${escapeHtml(new Date(input.fromIso).toLocaleString())}</div></div>
-    <div class="info-box"><div class="lbl">Report Time To</div><div class="val">${escapeHtml(new Date(input.toIso).toLocaleString())}</div></div>
-  </div>
+    <h2>1. Telemetry Summary (${input.telemetry.length} samples in selected period)</h2>
+    <table>
+      <thead>
+        <tr><th>Metric</th><th>Minimum</th><th>Average</th><th>Maximum</th><th>Samples</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Wave Height</strong></td><td>${fmtNum(summary.wave_height_cm.min, 'cm')}</td><td>${fmtNum(summary.wave_height_cm.avg, 'cm')}</td><td>${fmtNum(summary.wave_height_cm.max, 'cm')}</td><td>${summary.wave_height_cm.count}</td></tr>
+        <tr><td><strong>Wave Period</strong></td><td>${fmtNum(summary.wave_period_s.min, 's')}</td><td>${fmtNum(summary.wave_period_s.avg, 's')}</td><td>${fmtNum(summary.wave_period_s.max, 's')}</td><td>${summary.wave_period_s.count}</td></tr>
+        <tr><td><strong>Voltage</strong></td><td>${fmtNum(summary.voltage_v.min, 'V')}</td><td>${fmtNum(summary.voltage_v.avg, 'V')}</td><td>${fmtNum(summary.voltage_v.max, 'V')}</td><td>${summary.voltage_v.count}</td></tr>
+        <tr><td><strong>Current</strong></td><td>${fmtNum(summary.current_a.min, 'A', 3)}</td><td>${fmtNum(summary.current_a.avg, 'A', 3)}</td><td>${fmtNum(summary.current_a.max, 'A', 3)}</td><td>${summary.current_a.count}</td></tr>
+        <tr><td><strong>Power Output</strong></td><td>${fmtNum(summary.power_w.min, 'W', 3)}</td><td>${fmtNum(summary.power_w.avg, 'W', 3)}</td><td>${fmtNum(summary.power_w.max, 'W', 3)}</td><td>${summary.power_w.count}</td></tr>
+        <tr><td><strong>|Buoy Tilt|</strong></td><td>${fmtNum(summary.tilt_abs_deg.min, '°', 1)}</td><td>${fmtNum(summary.tilt_abs_deg.avg, '°', 1)}</td><td>${fmtNum(summary.tilt_abs_deg.max, '°', 1)}</td><td>${summary.tilt_abs_deg.count}</td></tr>
+      </tbody>
+    </table>
 
-  <h2>1. Telemetry Summary (${input.telemetry.length} samples in selected period)</h2>
-  <table>
-    <thead>
-      <tr><th>Metric</th><th>Minimum</th><th>Average</th><th>Maximum</th><th>Samples</th></tr>
-    </thead>
-    <tbody>
-      <tr><td><strong>Wave Height</strong></td><td>${fmtNum(waveStat.min, 'cm')}</td><td>${fmtNum(waveStat.avg, 'cm')}</td><td>${fmtNum(waveStat.max, 'cm')}</td><td>${waveStat.count}</td></tr>
-      <tr><td><strong>Wave Period</strong></td><td>${fmtNum(periodStat.min, 's')}</td><td>${fmtNum(periodStat.avg, 's')}</td><td>${fmtNum(periodStat.max, 's')}</td><td>${periodStat.count}</td></tr>
-      <tr><td><strong>Voltage</strong></td><td>${fmtNum(voltStat.min, 'V')}</td><td>${fmtNum(voltStat.avg, 'V')}</td><td>${fmtNum(voltStat.max, 'V')}</td><td>${voltStat.count}</td></tr>
-      <tr><td><strong>Current</strong></td><td>${fmtNum(currStat.min, 'A', 3)}</td><td>${fmtNum(currStat.avg, 'A', 3)}</td><td>${fmtNum(currStat.max, 'A', 3)}</td><td>${currStat.count}</td></tr>
-      <tr><td><strong>Power Output</strong></td><td>${fmtNum(powStat.min, 'W', 3)}</td><td>${fmtNum(powStat.avg, 'W', 3)}</td><td>${fmtNum(powStat.max, 'W', 3)}</td><td>${powStat.count}</td></tr>
-      <tr><td><strong>|Buoy Tilt|</strong></td><td>${fmtNum(tiltStat.min, '°', 1)}</td><td>${fmtNum(tiltStat.avg, '°', 1)}</td><td>${fmtNum(tiltStat.max, '°', 1)}</td><td>${tiltStat.count}</td></tr>
-    </tbody>
-  </table>
+    ${
+      input.includeNotes
+        ? `<h2>2. Experiment Notes (${input.notes.length})</h2>
+    <table>
+      <thead><tr><th>Timestamp</th><th>Category</th><th>Title &amp; Observation</th><th>Sensor Snapshot</th></tr></thead>
+      <tbody>${notesRows || '<tr><td colspan="4">No experiment notes recorded in this time duration.</td></tr>'}</tbody>
+    </table>`
+        : ''
+    }
 
-  ${
-    input.includeNotes
-      ? `<h2>2. Experiment Notes (${input.notes.length})</h2>
-  <table>
-    <thead><tr><th>Timestamp</th><th>Category</th><th>Title &amp; Observation</th><th>Sensor Snapshot</th></tr></thead>
-    <tbody>${notesRows || '<tr><td colspan="4">No experiment notes recorded in this time duration.</td></tr>'}</tbody>
-  </table>`
-      : ''
-  }
+    ${
+      input.includeAlerts
+        ? `<h2>3. System Alerts (${input.alerts.length}${input.alerts.length > 120 ? ', showing latest 120' : ''})</h2>
+    <table>
+      <thead><tr><th>Timestamp</th><th>Severity</th><th>Message</th><th>Details</th><th>Status</th></tr></thead>
+      <tbody>${alertRows || '<tr><td colspan="5">No alerts recorded in this time duration.</td></tr>'}</tbody>
+    </table>`
+        : ''
+    }
 
-  ${
-    input.includeAlerts
-      ? `<h2>3. System Alerts (${input.alerts.length}${input.alerts.length > 120 ? ', showing latest 120' : ''})</h2>
-  <table>
-    <thead><tr><th>Timestamp</th><th>Severity</th><th>Message</th><th>Details</th><th>Status</th></tr></thead>
-    <tbody>${alertRows || '<tr><td colspan="5">No alerts recorded in this time duration.</td></tr>'}</tbody>
-  </table>`
-      : ''
-  }
+    ${
+      input.includeTelemetryRows
+        ? `<h2>4. Telemetry Readings Log (${input.telemetry.length}${input.telemetry.length > 250 ? ', showing latest 250' : ''})</h2>
+    <table>
+      <thead><tr><th>Timestamp</th><th>Wave (cm)</th><th>Period (s)</th><th>Voltage (V)</th><th>Current (A)</th><th>Power (W)</th><th>Tilt (°)</th><th>Energy (Wh)</th></tr></thead>
+      <tbody>${telRows || '<tr><td colspan="8">No telemetry samples recorded in this time duration.</td></tr>'}</tbody>
+    </table>`
+        : ''
+    }
 
-  ${
-    input.includeTelemetryRows
-      ? `<h2>4. Telemetry Readings Log (${input.telemetry.length}${input.telemetry.length > 250 ? ', showing latest 250' : ''})</h2>
-  <table>
-    <thead><tr><th>Timestamp</th><th>Wave (cm)</th><th>Period (s)</th><th>Voltage (V)</th><th>Current (A)</th><th>Power (W)</th><th>Tilt (°)</th><th>Energy (Wh)</th></tr></thead>
-    <tbody>${telRows || '<tr><td colspan="8">No telemetry samples recorded in this time duration.</td></tr>'}</tbody>
-  </table>`
-      : ''
-  }
+    ${verificationBlockHtml}
 
-  <div class="footer">
-    <div>
-      <strong>Prepared By:</strong> ${escapeHtml(accountName)} (ID: ${escapeHtml(accountId)})<br />
-      Data Classification: ${escapeHtml(sourceLabel)}<br />
-      Report Reference: ${escapeHtml(reportId)}
-      <div class="sig-line">Lab Technician Signature &amp; Date</div>
-    </div>
-    <div style="text-align:right">
-      <strong>Supervisor Verification</strong>
-      <div class="sig-line" style="margin-left:auto">Authorized Signature &amp; Date</div>
+    <div class="footer">
+      <div>
+        <strong>Prepared By:</strong> ${escapeHtml(accountName)} (ID: ${escapeHtml(accountId)})<br />
+        Port Watermark: ${escapeHtml(port.code)} — ${escapeHtml(port.name)}<br />
+        Report Reference: ${escapeHtml(reportId)}
+        <div class="sig-line">Lab Technician Signature &amp; Date</div>
+      </div>
+      <div style="text-align:right">
+        <strong>Lab Engineer Verification</strong><br />
+        Status: ${isVerified ? `<span style="color:#15803d;font-weight:800">&#10003; VERIFIED (${escapeHtml(input.verification?.approved_by_engineer_id)})</span>` : `<span style="color:#b45309;font-weight:700">PENDING APPROVAL</span>`}
+        <div class="sig-line" style="margin-left:auto">${isVerified ? `Signed ${escapeHtml(input.verification?.verified_at ? new Date(input.verification.verified_at).toLocaleString() : '')}` : 'Authorized Engineer Signature &amp; Date'}</div>
+      </div>
     </div>
   </div>
 </body>
@@ -271,7 +377,8 @@ export function buildLabReportHtml(input: LabReportInput): { html: string; repor
 export function downloadLabReportHtml(input: LabReportInput): string {
   const { html, reportId } = buildLabReportHtml(input);
   const safeName = (input.user?.name || 'technician').replace(/[^a-zA-Z0-9_-]+/g, '_');
-  triggerDownload(`${reportId}_${safeName}.html`, html, 'text/html;charset=utf-8');
+  const pCode = input.portCode || input.verification?.port_code || 'INMAA';
+  triggerDownload(`${reportId}_${pCode}_${safeName}.html`, html, 'text/html;charset=utf-8');
   return reportId;
 }
 
@@ -279,7 +386,6 @@ export function printLabReportPdf(input: LabReportInput): string {
   const { html, reportId } = buildLabReportHtml(input);
   const win = window.open('', '_blank', 'width=980,height=760');
   if (!win) {
-    // Fallback to downloading HTML if popup blocked
     downloadLabReportHtml(input);
     return reportId;
   }
@@ -294,13 +400,16 @@ export function printLabReportPdf(input: LabReportInput): string {
 }
 
 export function downloadLabReportCsv(input: LabReportInput): string {
-  const reportId = buildReportId();
+  const reportId = input.reportId || input.verification?.report_id || buildReportId();
   const accountName = input.user?.name || 'Unknown Account';
   const accountId = input.user?.id || 'N/A';
+  const port = getPortByCode(input.portCode || input.verification?.port_code || 'INMAA');
   const safeName = accountName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const isVerified = input.verification?.approval_status === 'VERIFIED' && Boolean(input.verification?.signature_hmac);
 
   const lines: string[] = [
     ['WAVEGUARD LAB REPORT', reportId].map(csvCell).join(','),
+    ['Port Station', `${port.name} (${port.code}) — ${port.basin}`].map(csvCell).join(','),
     ['Account Name', accountName].map(csvCell).join(','),
     ['Account / Technician ID', accountId].map(csvCell).join(','),
     ['Role', input.user?.role || 'Lab Technician'].map(csvCell).join(','),
@@ -309,6 +418,12 @@ export function downloadLabReportCsv(input: LabReportInput): string {
     ['Data Source', input.mode === 'live' ? 'LIVE HARDWARE' : 'SIMULATED (Mock)'].map(csvCell).join(','),
     ['From', input.fromIso].map(csvCell).join(','),
     ['To', input.toIso].map(csvCell).join(','),
+    ['Approval Status', isVerified ? 'VERIFIED' : 'PENDING'].map(csvCell).join(','),
+    ['Approved By Engineer ID', input.verification?.approved_by_engineer_id || ''].map(csvCell).join(','),
+    ['Approved By Name', input.verification?.approved_by_name || ''].map(csvCell).join(','),
+    ['Verified At (UTC)', input.verification?.verified_at || ''].map(csvCell).join(','),
+    ['Payload SHA-256', input.verification?.payload_sha256 || ''].map(csvCell).join(','),
+    ['HMAC-SHA256 Signature', input.verification?.signature_hmac || ''].map(csvCell).join(','),
     ['Generated At', new Date().toISOString()].map(csvCell).join(','),
     '',
   ];
@@ -370,6 +485,6 @@ export function downloadLabReportCsv(input: LabReportInput): string {
     }
   }
 
-  triggerDownload(`${reportId}_${safeName}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
+  triggerDownload(`${reportId}_${port.code}_${safeName}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
   return reportId;
 }

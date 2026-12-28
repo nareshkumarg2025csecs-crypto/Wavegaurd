@@ -1,26 +1,46 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  CheckCircle2,
+  Clock,
   Download,
   Edit2,
   NotebookPen,
   Plus,
+  RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   User,
   X,
 } from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { MARITIME_PORTS } from '../components/portsCatalog';
 import { useAuth } from '../contexts/AuthContext';
 import { useWaveGuard } from '../contexts/WaveGuardContext';
+import { getPortByCode, getPortSymbolDataUri } from '../lib/portSymbols';
 import {
+  buildReportId,
+  computeSummarySnapshot,
   downloadLabReportCsv,
   downloadLabReportHtml,
   printLabReportPdf,
+  type ReportVerificationRecord,
 } from '../lib/reportGenerator';
 import { cn, formatDateTime } from '../lib/utils';
 import type { NoteCategory, NoteItem } from '../types/waveguard';
+
+const API_BASE =
+  (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:8008';
+
+interface LabEngineer {
+  engineer_id: string;
+  name: string;
+  role: string;
+}
 
 function toLocalInputValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -64,7 +84,41 @@ export const NotesPage: React.FC = () => {
   const [incTelemetry, setIncTelemetry] = useState(true);
   const [incNotes, setIncNotes] = useState(true);
   const [incAlerts, setIncAlerts] = useState(true);
+  const [reportPortCode, setReportPortCode] = useState('INMAA');
+  const [activeReport, setActiveReport] = useState<ReportVerificationRecord | null>(null);
+  const [savedReports, setSavedReports] = useState<ReportVerificationRecord[]>([]);
+  const [engineers, setEngineers] = useState<LabEngineer[]>([]);
+  const [approverId, setApproverId] = useState('');
+  const [approvalNote, setApprovalNote] = useState('');
+  const [sigBusy, setSigBusy] = useState(false);
+  const [sigError, setSigError] = useState<string | null>(null);
   const [reportFeedback, setReportFeedback] = useState<string | null>(null);
+
+  const selectedPortObj = useMemo(() => getPortByCode(reportPortCode), [reportPortCode]);
+  const selectedPortCrestUri = useMemo(
+    () => getPortSymbolDataUri(reportPortCode, '#38BDF8'),
+    [reportPortCode]
+  );
+
+  const loadReportsAudit = useCallback(async () => {
+    try {
+      const [rRes, eRes] = await Promise.all([
+        fetch(`${API_BASE}/api/v1/reports?limit=25`).then((r) => r.json()).catch(() => null),
+        fetch(`${API_BASE}/api/v1/reports/engineers`).then((r) => r.json()).catch(() => null),
+      ]);
+      if (rRes?.ok && Array.isArray(rRes.reports)) setSavedReports(rRes.reports);
+      if (eRes?.ok && Array.isArray(eRes.engineers)) setEngineers(eRes.engineers);
+    } catch {
+      // Backend offline handled gracefully on explicit action
+    }
+  }, []);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      void loadReportsAudit();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [loadReportsAudit]);
 
   const applyPreset = (preset: '15m' | '1h' | '6h' | '24h' | 'all') => {
     setReportPreset(preset);
@@ -105,8 +159,110 @@ export const NotesPage: React.FC = () => {
     };
   }, [alerts, notes, reportFrom, reportPreset, reportTo, telemetry]);
 
+  const handleRegisterReport = async () => {
+    setSigBusy(true);
+    setSigError(null);
+    const newId = buildReportId();
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/reports/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          report_id: newId,
+          device_id: selectedDeviceId,
+          port_code: selectedPortObj.code,
+          port_name: selectedPortObj.name,
+          data_mode: mode,
+          from_iso: reportFiltered.fromIso,
+          to_iso: reportFiltered.toIso,
+          telemetry_count: reportFiltered.telemetry.length,
+          notes_count: reportFiltered.notes.length,
+          alerts_count: reportFiltered.alerts.length,
+          prepared_by_id: user?.id || 'UNKNOWN',
+          prepared_by_name: user?.name || 'Lab Technician',
+          summary_snapshot: computeSummarySnapshot(reportFiltered.telemetry),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok) {
+        throw new Error(data?.detail || `HTTP ${resp.status}`);
+      }
+      setActiveReport(data.report as ReportVerificationRecord);
+      setReportFeedback(
+        `Registered ${data.report.report_id} in MySQL as PENDING (${selectedPortObj.code} watermark). Enter an authorized Lab Engineer ID below to approve & apply the green verified seal.`
+      );
+      void loadReportsAudit();
+    } catch (err) {
+      setSigError(err instanceof Error ? err.message : 'Could not register report in MySQL.');
+    } finally {
+      setSigBusy(false);
+    }
+  };
+
+  const handleApproveReport = async () => {
+    if (!activeReport) {
+      setSigError('Register a report in MySQL first before approving.');
+      return;
+    }
+    if (!approverId.trim()) {
+      setSigError('Enter an authorized Lab Engineer ID (or your registered Account ID).');
+      return;
+    }
+    setSigBusy(true);
+    setSigError(null);
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/reports/${encodeURIComponent(activeReport.report_id)}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          approver_id: approverId.trim(),
+          approval_note: approvalNote.trim(),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok) {
+        throw new Error(data?.detail || `Approval rejected (HTTP ${resp.status})`);
+      }
+      setActiveReport(data.report as ReportVerificationRecord);
+      setApprovalNote('');
+      setReportFeedback(
+        `VERIFIED: ${data.report.report_id} digitally signed by ${data.report.approved_by_name} (${data.report.approved_by_engineer_id}) and saved to MySQL.`
+      );
+      void loadReportsAudit();
+    } catch (err) {
+      setSigError(err instanceof Error ? err.message : 'Digital verification denied.');
+    } finally {
+      setSigBusy(false);
+    }
+  };
+
+  const handleVerifySignatureHash = async (reportId: string) => {
+    setSigBusy(true);
+    setSigError(null);
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/reports/${encodeURIComponent(reportId)}/verify-status`);
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok) throw new Error(data?.detail || `HTTP ${resp.status}`);
+      setActiveReport(data.report as ReportVerificationRecord);
+      if (data.report?.port_code) setReportPortCode(data.report.port_code);
+      setReportFeedback(
+        data.signature_valid
+          ? `Cryptographic HMAC-SHA256 signature VALID for ${reportId} (verified by ${data.report.approved_by_engineer_id} at ${data.report.verified_at}).`
+          : `Report ${reportId} is ${data.approval_status} — no valid digital signature yet.`
+      );
+    } catch (err) {
+      setSigError(err instanceof Error ? err.message : 'Signature check failed.');
+    } finally {
+      setSigBusy(false);
+    }
+  };
+
   const handleDownloadReport = (format: 'pdf' | 'html' | 'csv') => {
+    const useActive = activeReport;
     const payload = {
+      reportId: useActive?.report_id,
+      portCode: useActive?.port_code || reportPortCode,
+      verification: useActive,
       user,
       deviceId: selectedDeviceId,
       mode,
@@ -125,8 +281,12 @@ export const NotesPage: React.FC = () => {
         : format === 'html'
         ? downloadLabReportHtml(payload)
         : downloadLabReportCsv(payload);
+    const verifiedTag =
+      useActive?.approval_status === 'VERIFIED' && useActive?.signature_hmac
+        ? '✓ VERIFIED GREEN SEAL'
+        : 'PENDING (No green tick)';
     setReportFeedback(
-      `Generated ${rptId} for ${user?.name || 'Lab Technician'} (ID: ${user?.id || 'N/A'}) — ${reportFiltered.telemetry.length} samples, ${reportFiltered.notes.length} notes, ${reportFiltered.alerts.length} alerts.`
+      `Exported ${rptId} [${verifiedTag}] with ${payload.portCode} watermark for ${user?.name || 'Lab Technician'} (${reportFiltered.telemetry.length} samples, ${reportFiltered.notes.length} notes, ${reportFiltered.alerts.length} alerts).`
     );
   };
 
@@ -219,38 +379,85 @@ export const NotesPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Lab Technician Report Generator (Account Name, ID & Time Duration) */}
+      {/* Lab Technician Report Generator (Port Watermark + Verified Digital Signature in MySQL) */}
       <Card
-        title="Lab Technician Report Download"
-        subtitle="Export filtered telemetry, alerts, and experiment notes for any chosen time duration — stamped with your Account Name, Account ID, Device ID, and Report ID."
+        title="Lab Technician Report Download & Digital Verification"
+        subtitle="Stamp every report with the selected real Port Symbol crest watermark on the back side of each page, record it in MySQL with exact timestamps, and apply the GREEN VERIFIED TICK only after an authorized Lab Engineer approves using their ID."
         action={
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light border border-primary/35 px-2.5 py-1 text-[11px] font-semibold text-primary">
-            <User size={14} />
-            {user?.name || 'Lab Technician'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeReport?.approval_status === 'VERIFIED' && activeReport.signature_hmac ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/60 px-2.5 py-1 text-[11px] font-bold text-emerald-300 shadow-[0_0_16px_-4px_rgba(16,185,129,0.65)]">
+                <CheckCircle2 size={14} className="text-emerald-400" />
+                VERIFIED • {activeReport.approved_by_engineer_id}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-400/45 px-2.5 py-1 text-[11px] font-semibold text-amber-300">
+                <Clock size={14} />
+                {activeReport ? 'PENDING APPROVAL' : 'UNREGISTERED DRAFT'}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light border border-primary/35 px-2.5 py-1 text-[11px] font-semibold text-primary">
+              <User size={14} />
+              {user?.name || 'Lab Technician'}
+            </span>
+          </div>
         }
       >
         <div className="space-y-4">
-          {/* Operator Identity Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-                Account Name
-              </span>
-              <span className="font-bold text-heading">{user?.name || 'Unknown Account'}</span>
+          {/* Operator Identity Strip + Live Port Watermark Preview */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-stretch">
+            <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Account Name
+                </span>
+                <span className="font-bold text-heading">{user?.name || 'Unknown Account'}</span>
+              </div>
+              <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Account / Technician ID
+                </span>
+                <span className="font-mono font-bold text-primary break-all">{user?.id || 'N/A'}</span>
+              </div>
+              <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Device ID &amp; Mode
+                </span>
+                <span className="font-mono font-bold text-heading">
+                  {selectedDeviceId} • {mode === 'live' ? 'LIVE' : 'SIMULATED'}
+                </span>
+              </div>
+              <div className="sm:col-span-3 rounded-xl bg-surface-2 border border-border px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    Port Watermark Seal (Back Side of Every Page)
+                  </span>
+                  <span className="text-[11px] text-slate-300">
+                    {selectedPortObj.name} ({selectedPortObj.code}) — {selectedPortObj.basin}
+                  </span>
+                </div>
+                <select
+                  value={reportPortCode}
+                  onChange={(e) => setReportPortCode(e.target.value)}
+                  className="rounded-lg border border-primary/40 bg-bg px-2.5 py-1.5 text-xs font-semibold text-heading focus:border-primary focus:outline-none"
+                  aria-label="Select port emblem watermark"
+                >
+                  {MARITIME_PORTS.map((p) => (
+                    <option key={p.id} value={p.code}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-                Account / Technician ID
-              </span>
-              <span className="font-mono font-bold text-primary break-all">{user?.id || 'N/A'}</span>
-            </div>
-            <div className="rounded-xl bg-surface-2 border border-border px-3 py-2">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-                Device ID &amp; Mode
-              </span>
-              <span className="font-mono font-bold text-heading">
-                {selectedDeviceId} • {mode === 'live' ? 'LIVE' : 'SIMULATED'}
+            <div className="md:col-span-3 rounded-xl border border-primary/35 bg-[#040B18] p-2 flex flex-col items-center justify-center gap-1">
+              <img
+                src={selectedPortCrestUri}
+                alt={`${selectedPortObj.name} crest watermark preview`}
+                className="h-20 w-20 object-contain opacity-90"
+              />
+              <span className="text-[9px] font-mono text-primary tracking-wider">
+                WATERMARK PREVIEW
               </span>
             </div>
           </div>
@@ -346,6 +553,133 @@ export const NotesPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Digital Signature & Lab Engineer Approval Panel (MySQL Audit Ledger) */}
+          <div className={cn(
+            'rounded-2xl border p-4 space-y-3 transition-colors',
+            activeReport?.approval_status === 'VERIFIED' && activeReport.signature_hmac
+              ? 'border-emerald-500/60 bg-emerald-500/10'
+              : 'border-primary/35 bg-[#040B18]'
+          )}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {activeReport?.approval_status === 'VERIFIED' && activeReport.signature_hmac ? (
+                  <ShieldCheck size={20} className="text-emerald-400" />
+                ) : (
+                  <ShieldAlert size={20} className="text-amber-400" />
+                )}
+                <div>
+                  <div className="text-xs font-bold text-heading">
+                    {activeReport?.approval_status === 'VERIFIED' && activeReport.signature_hmac
+                      ? `Digitally Verified & Signed — ${activeReport.report_id}`
+                      : activeReport
+                      ? `Pending Lab Engineer Approval — ${activeReport.report_id}`
+                      : 'Step 1: Register Report in MySQL → Step 2: Lab Engineer Approval'}
+                  </div>
+                  <div className="text-[10.5px] text-slate-400">
+                    Green verification tick appears <strong className="text-slate-200">only</strong> after an authorized Lab Engineer ID or registered Account ID approves &amp; signs in MySQL.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRegisterReport()}
+                disabled={sigBusy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-surface-2 border border-primary/45 px-3 py-1.5 text-[11px] font-bold text-primary hover:bg-primary/15 disabled:opacity-50"
+              >
+                <RefreshCw size={12} className={sigBusy ? 'animate-spin' : ''} />
+                {activeReport ? 'Register New Report' : 'Register Report in MySQL'}
+              </button>
+            </div>
+
+            {activeReport?.approval_status === 'VERIFIED' && activeReport.signature_hmac ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] border-t border-emerald-500/30 pt-2.5">
+                <div>
+                  <span className="text-emerald-300/80 block text-[9.5px] uppercase font-bold">Approved By</span>
+                  <strong className="text-white">{activeReport.approved_by_name}</strong> ({activeReport.approved_by_role})
+                </div>
+                <div>
+                  <span className="text-emerald-300/80 block text-[9.5px] uppercase font-bold">Engineer / Account ID</span>
+                  <code className="text-emerald-300 font-mono font-bold">{activeReport.approved_by_engineer_id}</code>
+                </div>
+                <div>
+                  <span className="text-emerald-300/80 block text-[9.5px] uppercase font-bold">Verified At</span>
+                  <strong className="text-white">{activeReport.verified_at ? formatDateTime(activeReport.verified_at) : '—'}</strong>
+                </div>
+                <div className="md:col-span-3">
+                  <span className="text-emerald-300/80 block text-[9.5px] uppercase font-bold">HMAC-SHA256 Signature</span>
+                  <code className="text-[10px] font-mono text-emerald-200 break-all">{activeReport.signature_hmac}</code>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end border-t border-slate-800 pt-2.5">
+                <div className="md:col-span-4">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+                    Lab Engineer / Authorized ID
+                  </label>
+                  <input
+                    type="text"
+                    value={approverId}
+                    onChange={(e) => setApproverId(e.target.value)}
+                    placeholder="e.g. WG-ENG-001 or Account ID"
+                    className="w-full rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-mono text-heading focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted mb-1">
+                    Approval Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={approvalNote}
+                    onChange={(e) => setApprovalNote(e.target.value)}
+                    placeholder="Calibration verified against wave tank log"
+                    className="w-full rounded-xl border border-border bg-bg px-3 py-1.5 text-xs text-heading focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleApproveReport()}
+                    disabled={sigBusy || !activeReport}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-[#021208] hover:bg-emerald-400 disabled:opacity-45"
+                  >
+                    <CheckCircle2 size={14} />
+                    Approve &amp; Sign
+                  </button>
+                </div>
+                <div className="md:col-span-12 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                  <span>Registered Lab Engineers:</span>
+                  {engineers.map((eng) => (
+                    <button
+                      key={eng.engineer_id}
+                      type="button"
+                      onClick={() => setApproverId(eng.engineer_id)}
+                      className="rounded-md border border-slate-700 bg-surface-2 px-1.5 py-0.5 font-mono text-sky-300 hover:border-emerald-400/60"
+                      title={`${eng.name} (${eng.role})`}
+                    >
+                      {eng.engineer_id}
+                    </button>
+                  ))}
+                  {user?.id && (
+                    <button
+                      type="button"
+                      onClick={() => setApproverId(user.id)}
+                      className="rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-primary hover:border-primary"
+                    >
+                      Use My ID
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {sigError && (
+              <p className="rounded-lg border border-danger/50 bg-danger-light px-2.5 py-1.5 text-[11px] font-semibold text-danger">
+                {sigError}
+              </p>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
@@ -377,6 +711,79 @@ export const NotesPage: React.FC = () => {
             <p className="rounded-xl border border-primary/35 bg-primary-light px-3 py-2 text-[11px] font-medium text-heading">
               {reportFeedback}
             </p>
+          )}
+
+          {/* MySQL Signed Reports Audit Ledger */}
+          {savedReports.length > 0 && (
+            <div className="border-t border-border pt-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                  MySQL Signed Reports Audit Trail ({savedReports.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => void loadReportsAudit()}
+                  className="text-[10.5px] font-semibold text-primary hover:underline"
+                >
+                  Refresh Log
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="text-[9.5px] uppercase tracking-wider text-muted border-b border-border">
+                    <tr>
+                      <th className="py-1.5 pr-2">Report ID</th>
+                      <th className="py-1.5 pr-2">Port</th>
+                      <th className="py-1.5 pr-2">Prepared By</th>
+                      <th className="py-1.5 pr-2">Created</th>
+                      <th className="py-1.5 pr-2">Status</th>
+                      <th className="py-1.5 pr-2">Approved By &amp; Time</th>
+                      <th className="py-1.5">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {savedReports.slice(0, 8).map((r) => {
+                      const ok = r.approval_status === 'VERIFIED' && Boolean(r.signature_hmac);
+                      return (
+                        <tr key={r.report_id} className="hover:bg-white/[0.03]">
+                          <td className="py-1.5 pr-2 font-mono font-bold text-heading whitespace-nowrap">{r.report_id}</td>
+                          <td className="py-1.5 pr-2 font-mono text-sky-300">{r.port_code}</td>
+                          <td className="py-1.5 pr-2 text-body whitespace-nowrap">{r.prepared_by_name || '—'}</td>
+                          <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{r.created_at ? formatDateTime(r.created_at) : '—'}</td>
+                          <td className="py-1.5 pr-2">
+                            {ok ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/50 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300">
+                                <CheckCircle2 size={11} className="text-emerald-400" />
+                                VERIFIED
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/40 px-2 py-0.5 text-[9.5px] font-bold text-amber-300">
+                                <Clock size={11} />
+                                {r.approval_status}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 pr-2 text-slate-300 whitespace-nowrap">
+                            {ok
+                              ? `${r.approved_by_engineer_id} • ${r.verified_at ? formatDateTime(r.verified_at) : ''}`
+                              : '—'}
+                          </td>
+                          <td className="py-1.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => void handleVerifySignatureHash(r.report_id)}
+                              className="rounded border border-primary/40 bg-surface-2 px-2 py-0.5 text-[9.5px] font-bold text-primary hover:bg-primary/15"
+                            >
+                              {ok ? 'Load & Verify' : 'Select / Sign'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
         </div>
       </Card>
