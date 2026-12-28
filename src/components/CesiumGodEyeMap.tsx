@@ -284,6 +284,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const viewModeRef = useRef<'3d' | '2d'>(viewMode);
   const selectPortRef = useRef<(port: MaritimePort) => void>(() => {});
   const isDraggingZoomRef = useRef<boolean>(false);
+  const isFlyingRef = useRef<boolean>(false);
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -348,6 +349,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   // Safely release any active orbit / flight / lookAtTransform lock
   const releaseCamera = useCallback(() => {
     orbitActiveRef.current = false;
+    isFlyingRef.current = false;
     setOrbiting(false);
     const viewer = viewerRef.current;
     if (viewer && orbitListenerRef.current) {
@@ -484,33 +486,31 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     [releaseCamera]
   );
 
-  // One-click MapPin button: 5.0 s cinematic dive to ESP32 (safe 260 m altitude) ↔ full Earth (16,500 km)
-  // Uses explicit computeLookDestination (NEVER flyToBoundingSphere radius=1) so camera can never flip black!
+  // One-click MapPin button: silky 5.0 s logarithmic zoom dive (zero mid-flight pitch snatch!)
   const toggleLocationMaxZoom = useCallback(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!viewer || viewer.isDestroyed() || !Cesium || targetLat == null || targetLng == null) return;
     releaseCamera();
 
-    const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
     const nextZoomIn = !locZoomMaxIn;
     setLocZoomMaxIn(nextZoomIn);
+    isFlyingRef.current = true;
 
-    if (nextZoomIn) {
-      const camPose = computeLookDestination(Cesium, targetLat, targetLng, 320, is2D ? -90 : -45);
-      viewer.camera.flyTo({
-        ...camPose,
-        duration: 5.0,
-        easingFunction: Cesium.EasingFunction.SINUSOIDAL_IN_OUT,
-      });
-    } else {
-      viewer.camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 16500000),
-        orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
-        duration: 5.0,
-        easingFunction: Cesium.EasingFunction.SINUSOIDAL_IN_OUT,
-      });
-    }
+    const endAlt = nextZoomIn ? 550 : 16500000;
+    // Steady -90° pitch eliminates horizon jumps and keeps Earth dead-center across the entire 5.0 s flight
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(targetLng, targetLat, endAlt),
+      orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+      duration: 5.0,
+      easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+      complete: () => {
+        isFlyingRef.current = false;
+      },
+      cancel: () => {
+        isFlyingRef.current = false;
+      },
+    });
   }, [locZoomMaxIn, releaseCamera, targetLat, targetLng]);
 
   // Initialize CesiumJS Viewer once
@@ -556,6 +556,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#08203E');
         viewer.scene.globe.enableLighting = false;
         viewer.scene.globe.showGroundAtmosphere = true;
+        // Sharper, smoother progressive tile loading during zoom dives (reduces blurry tile flash)
+        viewer.scene.globe.preloadAncestors = true;
+        viewer.scene.globe.preloadSiblings = true;
+        viewer.scene.globe.maximumScreenSpaceError = 1.6;
+        viewer.scene.globe.tileCacheSize = 250;
 
         // Configure intuitive multi-finger / trackpad gestures + keep Earth centered
         const ctrl = viewer.scene.screenSpaceCameraController;
@@ -710,11 +715,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           const carto = viewer.camera.positionCartographic;
           if (!carto || !Number.isFinite(carto.height)) return;
 
-          // Keep the Earth fixed DEAD-CENTER at orbital altitude (> 300 km)
+          // Keep the Earth fixed DEAD-CENTER at orbital altitude (> 300 km), but NEVER interrupt an active flyTo!
           const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
           ctrl.enableTranslate = is2D;
           ctrl.enableTilt = !is2D && carto.height < 250000;
-          if (!is2D && carto.height > 300000 && viewer.camera.pitch > Cesium.Math.toRadians(-88.5)) {
+          if (!is2D && !isFlyingRef.current && carto.height > 300000 && viewer.camera.pitch > Cesium.Math.toRadians(-88.5)) {
             recentering = true;
             try {
               viewer.camera.setView({
