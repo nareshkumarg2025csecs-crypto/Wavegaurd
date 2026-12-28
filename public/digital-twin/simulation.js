@@ -734,8 +734,11 @@
     onAlertCallback = cb;
   }
 
+  // Set to true later to re-enable the MySQL Lab Engineer OTP gate for Tsunami Bore simulations.
+  const TSUNAMI_OTP_REQUIRED = false;
+
   function applyScenario(scenarioId, tsunamiAuthorized) {
-    if (scenarioId === 'TSUNAMI' && !tsunamiAuthorized && !state.tsunamiAuthorized) {
+    if (scenarioId === 'TSUNAMI' && TSUNAMI_OTP_REQUIRED && !tsunamiAuthorized && !state.tsunamiAuthorized) {
       pushAlert('Warning', 'Tsunami simulation blocked', 'Lab Engineer ID + 6-digit MySQL OTP verification required before running Tsunami Bore.', 'ESP32', 1500);
       return false;
     }
@@ -1386,6 +1389,7 @@
 
   global.WaveGuardSim = {
     DIMENSIONS,
+    TSUNAMI_OTP_REQUIRED,
     SCENARIOS,
     MEGATSUNAMIS,
     DEFAULT_THRESHOLDS,

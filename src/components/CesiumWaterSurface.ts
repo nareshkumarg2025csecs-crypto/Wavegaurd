@@ -233,6 +233,66 @@ export function createCesiumWaterPrimitive(
   });
 }
 
+/**
+ * Local animated Cesium Water surface patch for narrow fjords/lakes/dams (e.g. Lituya Bay,
+ * Tracy Arm, Spirit Lake, Vajont Dam, Taan Fiord, Ambon, Storfjorden) where the 1:10m global
+ * land mask clips water below ~9.7 km resolution. Uses the exact same built-in `Water` shader.
+ */
+export function createLocalTsunamiWaterPrimitive(
+  Cesium: any,
+  opts: {
+    lat: number;
+    lon: number;
+    halfSpanDeg: number;
+    rgba: [number, number, number, number];
+    simScale: number;
+    speedFactor: number;
+  }
+): any {
+  const rect = Cesium.Rectangle.fromDegrees(
+    opts.lon - opts.halfSpanDeg * 1.35,
+    opts.lat - opts.halfSpanDeg,
+    opts.lon + opts.halfSpanDeg * 1.35,
+    opts.lat + opts.halfSpanDeg
+  );
+
+  const geometry = new Cesium.RectangleGeometry({
+    rectangle: rect,
+    height: 3.5,
+    vertexFormat: Cesium.EllipsoidSurfaceAppearance.VERTEX_FORMAT,
+  });
+
+  const [r, g, b, a] = opts.rgba;
+  const appearance = new Cesium.EllipsoidSurfaceAppearance({
+    aboveGround: true,
+    translucent: true,
+    material: new Cesium.Material({
+      fabric: {
+        type: 'Water',
+        uniforms: {
+          baseWaterColor: new Cesium.Color(r, g, b, Math.min(0.62, a + 0.14)),
+          blendColor: new Cesium.Color(0.0, 0.0, 0.0, 0.0),
+          normalMap: Cesium.buildModuleUrl('Assets/Textures/waterNormals.jpg'),
+          frequency: Math.max(40, Math.round(160 / Math.max(0.8, opts.simScale * 0.7))),
+          animationSpeed: Number(Math.min(0.085, 0.032 * opts.speedFactor * Math.max(1.0, opts.simScale * 0.85)).toFixed(4)),
+          amplitude: Number(Math.min(28.0, 11.0 * opts.simScale).toFixed(2)),
+          specularIntensity: 0.96,
+          fadeFactor: 0.12,
+        },
+      },
+    }),
+  });
+
+  return new Cesium.Primitive({
+    geometryInstances: new Cesium.GeometryInstance({
+      geometry,
+      id: 'waveguard-local-tsunami-water',
+    }),
+    appearance,
+    asynchronous: true,
+  });
+}
+
 /** Apply active OCEAN MODE, theme, intensity, and PLAY/PAUSE state live across the global ocean. */
 export function updateCesiumWaterSimulation(
   Cesium: any,

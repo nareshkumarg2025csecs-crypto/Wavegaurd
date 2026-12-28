@@ -42,6 +42,7 @@ import {
 } from './GlobalAisVessels';
 import {
   createCesiumWaterPrimitive,
+  createLocalTsunamiWaterPrimitive,
   pruneGhostWaterPrimitives,
   resolveWaterUniforms,
   updateCesiumWaterSimulation,
@@ -272,6 +273,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const portsDsRef = useRef<any>(null);
   const waveSimDsRef = useRef<any>(null);
   const megatsunamiDsRef = useRef<any>(null);
+  const localTsunamiWaterRef = useRef<any>(null);
   const waterPrimitiveRef = useRef<any>(null);
   const hologramTilesetRef = useRef<any>(null);
   const hologramShaderRef = useRef<any>(null);
@@ -1820,7 +1822,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       showGlobalWater,
       portLiveWave?.significant_wave_height_m,
       portLiveWave?.wave_period_s,
-      activeTsunami ? Math.max(1.2, activeTsunami.simScale * 0.9) : waterIntensity
+      activeTsunami ? Math.max(1.4, activeTsunami.simScale * 1.15) : waterIntensity
     );
     if (activeTsunami && primitive?.appearance?.material?.uniforms) {
       const [r, g, b, a] = activeTsunami.waterRgba;
@@ -1837,9 +1839,25 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       viewer.dataSources.remove(megatsunamiDsRef.current, true);
       megatsunamiDsRef.current = null;
     }
+    if (localTsunamiWaterRef.current) {
+      viewer.scene.primitives.remove(localTsunamiWaterRef.current);
+      localTsunamiWaterRef.current = null;
+    }
     if (!showTsunamis) return;
 
     const ev: MegatsunamiEvent = getMegatsunamiById(selectedTsunamiId);
+    // Add real animated Cesium Water patch over narrow fjords/lakes/dams masked out by the 10 km global land mask
+    const localHalfSpan = ev.id === 'vajont_1963' ? 0.045 : ev.id === 'st_helens_1980' ? 0.06 : ev.id === 'ambon_1674' ? 0.28 : 0.14;
+    const localWater = createLocalTsunamiWaterPrimitive(Cesium, {
+      lat: ev.lat,
+      lon: ev.lon,
+      halfSpanDeg: localHalfSpan,
+      rgba: ev.waterRgba,
+      simScale: ev.simScale,
+      speedFactor: ev.speedFactor,
+    });
+    viewer.scene.primitives.add(localWater);
+    localTsunamiWaterRef.current = localWater;
     const accent = Cesium.Color.fromCssColorString(ev.accentHex);
     const crestCol = Cesium.Color.fromCssColorString(ev.crestHex);
     const rad = Cesium.Math.toRadians(ev.headingDeg);
@@ -1952,7 +1970,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       if (megatsunamiDsRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
         viewerRef.current.dataSources.remove(megatsunamiDsRef.current, true);
       }
+      if (localTsunamiWaterRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
+        viewerRef.current.scene.primitives.remove(localTsunamiWaterRef.current);
+      }
       megatsunamiDsRef.current = null;
+      localTsunamiWaterRef.current = null;
     };
   }, [loadState, selectedTsunamiId, showTsunamis]);
 
@@ -3245,9 +3267,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   <a
                     href={`/digital-twin.html?scenario=TSUNAMI&event=${ev.id}&view=fpv`}
                     className="flex-1 rounded-md bg-red-600 hover:bg-red-500 py-1.5 text-center text-[9.5px] font-bold text-white shadow-lg"
-                    title="Launches First-Person 3D Megatsunami Bore experience (Lab Engineer OTP required)"
+                    title="Launches First-Person 3D Megatsunami Bore experience (unlocked for testing)"
                   >
-                    1ST-PERSON 3D VIEW 🔒
+                    1ST-PERSON 3D VIEW
                   </a>
                   <button
                     type="button"
@@ -3306,11 +3328,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     </button>
                   ))}
                   <a
-                    href="/digital-twin.html?scenario=TSUNAMI"
+                    href="/digital-twin.html?scenario=TSUNAMI&event=lituya_1958&view=fpv"
                     className="rounded px-1.5 py-0.5 text-[9px] font-bold border border-red-400/75 bg-red-950/90 text-red-200 hover:bg-red-900 uppercase"
-                    title="Opens Tsunami Bore simulation in 3D Digital Twin (Lab Engineer OTP required)"
+                    title="Opens First-Person Tsunami Bore simulation in 3D Digital Twin (unlocked for testing)"
                   >
-                    TSUNAMI 🔒
+                    TSUNAMI
                   </a>
                 </div>
                 <div className="text-[8.5px] text-slate-400">

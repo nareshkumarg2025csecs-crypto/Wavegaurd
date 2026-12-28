@@ -866,10 +866,13 @@
     const pendingMegaEventId = urlParamsInit.get('event') || 'lituya_1958';
     const pendingMegaFpv = urlParamsInit.get('view') === 'fpv';
 
+    const TSUNAMI_OTP_REQUIRED = Boolean(Sim.TSUNAMI_OTP_REQUIRED);
+    const showHud = () => Sim.state.scenario === 'TSUNAMI' && (!TSUNAMI_OTP_REQUIRED || Sim.state.tsunamiAuthorized);
+
     const syncMegatsunamiHud = () => {
       const hud = $('megatsunami-hud');
       if (!hud) return;
-      const show = Sim.state.scenario === 'TSUNAMI' && Sim.state.tsunamiAuthorized;
+      const show = showHud();
       hud.classList.toggle('hidden', !show);
       if (!show || !Sim.getActiveMegatsunami) return;
       const ev = Sim.getActiveMegatsunami();
@@ -1016,11 +1019,17 @@
         const sc = btn.dataset.scenario;
         if (sc === 'CUSTOM') {
           Sim.state.scenario = 'CUSTOM';
-        } else if (sc === 'TSUNAMI' && !Sim.state.tsunamiAuthorized) {
+        } else if (sc === 'TSUNAMI' && TSUNAMI_OTP_REQUIRED && !Sim.state.tsunamiAuthorized) {
           openTsunamiModal();
           return;
         } else {
-          Sim.applyScenario(sc);
+          if (sc === 'TSUNAMI' && pendingMegaEventId && Sim.selectMegatsunami) {
+            Sim.selectMegatsunami(pendingMegaEventId);
+          }
+          Sim.applyScenario(sc, !TSUNAMI_OTP_REQUIRED);
+          if (sc === 'TSUNAMI' && Scene && Scene.applyAppView) {
+            Scene.applyAppView('SHOWROOM');
+          }
           if (sc !== 'TSUNAMI' && Scene && Scene.setFirstPerson && Scene.isFirstPerson()) {
             Scene.setFirstPerson(false);
           }
@@ -1036,7 +1045,16 @@
       const urlSc = (urlParamsInit.get('scenario') || '').toUpperCase();
       if (urlSc === 'TSUNAMI') {
         if (pendingMegaEventId && Sim.selectMegatsunami) Sim.selectMegatsunami(pendingMegaEventId);
-        setTimeout(openTsunamiModal, 420);
+        if (TSUNAMI_OTP_REQUIRED) {
+          setTimeout(openTsunamiModal, 420);
+        } else {
+          Sim.applyScenario('TSUNAMI', true);
+          if (Scene && Scene.applyAppView) Scene.applyAppView('SHOWROOM');
+          if (pendingMegaFpv && Scene && Scene.setFirstPerson) Scene.setFirstPerson(true);
+          syncEnvSlidersToState();
+          syncMegatsunamiHud();
+          syncHud();
+        }
       } else if (urlSc && Sim.SCENARIOS[urlSc]) {
         Sim.applyScenario(urlSc);
         if (Scene && Scene.applyAppView) Scene.applyAppView('SHOWROOM');
@@ -1044,7 +1062,7 @@
       }
     } catch (_) { /* ignore */ }
     setInterval(() => {
-      if (Sim.state.scenario === 'TSUNAMI' && Sim.state.tsunamiAuthorized) {
+      if (showHud()) {
         setText('mega-phase', Sim.getTsunamiPhaseLabel() || 'ACTIVE');
       }
     }, 600);
