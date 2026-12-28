@@ -2318,12 +2318,28 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                         return next;
                       });
                     }}
+                    aria-pressed={showGlobalShips}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-bold transition-colors',
-                      showGlobalShips ? 'bg-[#00B8FF] border-[#7DF3FF] text-[#021120]' : 'bg-slate-900 border-slate-600 text-slate-300'
+                      'wg-switch-track relative flex h-5 w-11 shrink-0 items-center rounded-full border p-0.5 active:scale-95',
+                      showGlobalShips
+                        ? 'bg-[#00B8FF] border-[#7DF3FF] shadow-[0_0_14px_rgba(0,184,255,0.75)]'
+                        : 'bg-slate-900 border-slate-600'
                     )}
                   >
-                    {showGlobalShips ? 'ON' : 'OFF'}
+                    <span
+                      className={cn(
+                        'pointer-events-none select-none text-[7px] font-mono font-extrabold',
+                        showGlobalShips ? 'ml-1 text-[#021120]' : 'ml-auto mr-1 text-slate-400'
+                      )}
+                    >
+                      {showGlobalShips ? 'ON' : 'OFF'}
+                    </span>
+                    <span
+                      className={cn(
+                        'wg-switch-thumb absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full shadow-md',
+                        showGlobalShips ? 'translate-x-[22px] bg-[#021120]' : 'translate-x-0 bg-slate-300'
+                      )}
+                    />
                   </button>
                 </div>
 
@@ -2611,30 +2627,31 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   <button
                     type="button"
                     onClick={() => onTogglePortId(selectedPort.id)}
+                    aria-pressed={Boolean(activePortIds?.includes(selectedPort.id))}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-bold transition-colors',
+                      'wg-switch-track relative flex h-5 w-11 shrink-0 items-center rounded-full border p-0.5 active:scale-95',
                       activePortIds?.includes(selectedPort.id)
-                        ? 'bg-primary/20 border-primary text-primary'
-                        : 'bg-slate-900 border-slate-600 text-slate-300 hover:border-primary/50'
+                        ? 'bg-primary border-primary shadow-[0_0_14px_rgba(0,229,255,0.7)]'
+                        : 'bg-slate-900 border-slate-600 hover:border-primary/50'
                     )}
                     title={`Turn ${selectedPort.code} ${activePortIds?.includes(selectedPort.id) ? 'OFF' : 'ON'} in the comparison graph`}
                   >
                     <span
                       className={cn(
-                        'relative inline-flex h-3 w-6 rounded-full transition-colors',
-                        activePortIds?.includes(selectedPort.id) ? 'bg-primary' : 'bg-slate-700'
+                        'pointer-events-none select-none text-[7px] font-mono font-extrabold',
+                        activePortIds?.includes(selectedPort.id) ? 'ml-1 text-[#030A14]' : 'ml-auto mr-1 text-slate-400'
                       )}
                     >
-                      <span
-                        className={cn(
-                          'absolute top-0.5 h-2 w-2 rounded-full transition-all',
-                          activePortIds?.includes(selectedPort.id)
-                            ? 'left-3.5 bg-[#030A14]'
-                            : 'left-0.5 bg-slate-300'
-                        )}
-                      />
+                      {activePortIds?.includes(selectedPort.id) ? 'ON' : 'OFF'}
                     </span>
-                    {activePortIds?.includes(selectedPort.id) ? 'ON' : 'OFF'}
+                    <span
+                      className={cn(
+                        'wg-switch-thumb absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full shadow-md',
+                        activePortIds?.includes(selectedPort.id)
+                          ? 'translate-x-[22px] bg-[#030A14]'
+                          : 'translate-x-0 bg-slate-300'
+                      )}
+                    />
                   </button>
                 </div>
               )}

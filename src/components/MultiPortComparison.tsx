@@ -263,59 +263,141 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
         </div>
       }
     >
-      {/* ON / OFF Switch Grid for all 15 real maritime ports */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-5">
+      {/* Animated ON / OFF Switch Grid for all 15 real maritime ports */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-5">
         {MARITIME_PORTS.map((port) => {
           const isOn = activePortIds.includes(port.id);
           const col = colorForPort(port.id);
           const entry = cache[port.id];
+          const hs = entry?.currentWave?.significant_wave_height_m;
           return (
             <button
               key={port.id}
               type="button"
               onClick={() => onTogglePort(port.id)}
-              className={cn(
-                'flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-all',
+              aria-pressed={isOn}
+              style={
                 isOn
-                  ? 'bg-primary/10 border-primary/50 shadow-[0_0_16px_-6px_rgba(0,229,255,0.45)]'
-                  : 'bg-surface-2/60 border-border hover:border-primary/30 opacity-75 hover:opacity-100'
+                  ? {
+                      borderColor: `${col}99`,
+                      background: `linear-gradient(135deg, ${col}22 0%, rgba(4,15,28,0.92) 72%)`,
+                      boxShadow: `0 8px 22px -10px ${col}99, inset 0 1px 0 ${col}55`,
+                    }
+                  : undefined
+              }
+              className={cn(
+                'wg-port-card group flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left',
+                isOn
+                  ? 'wg-port-card-active -translate-y-0.5'
+                  : 'bg-surface-2/60 border-border hover:border-primary/40 hover:-translate-y-0.5 opacity-80 hover:opacity-100'
               )}
               title={`${port.name} (${port.basin}) — click to turn ${isOn ? 'OFF' : 'ON'}`}
             >
-              <div className="min-w-0">
+              {/* Animated colored top accent bar */}
+              <span
+                className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] origin-left transition-transform duration-300 ease-out"
+                style={{
+                  backgroundColor: col,
+                  transform: isOn ? 'scaleX(1)' : 'scaleX(0)',
+                  boxShadow: isOn ? `0 0 8px ${col}` : 'none',
+                }}
+              />
+
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+                    {isOn && !entry?.loading && (
+                      <span
+                        className="wg-radar-ping absolute inline-flex h-full w-full rounded-full"
+                        style={{ backgroundColor: col }}
+                      />
+                    )}
+                    <span
+                      className="relative inline-flex h-2 w-2 rounded-full transition-colors duration-300"
+                      style={{ backgroundColor: isOn ? col : '#475569' }}
+                    />
+                  </span>
                   <span
-                    className="h-2 w-2 rounded-full shrink-0"
-                    style={{ backgroundColor: isOn ? col : '#475569' }}
-                  />
-                  <span className="text-[11px] font-mono font-bold text-heading truncate">
+                    className={cn(
+                      'text-[11px] font-mono font-bold truncate transition-colors duration-200',
+                      isOn ? 'text-white' : 'text-heading group-hover:text-white'
+                    )}
+                  >
                     {port.code}
                   </span>
                 </div>
-                <div className="text-[10px] text-slate-300 truncate">{port.name}</div>
-                {isOn && (
-                  <div className="text-[9px] font-mono text-primary mt-0.5 truncate">
-                    {entry?.loading
-                      ? 'Loading...'
-                      : entry?.currentWave?.significant_wave_height_m != null
-                      ? `Hs ${entry.currentWave.significant_wave_height_m.toFixed(2)}m`
-                      : '—'}
+                <div className="text-[10px] text-slate-300 truncate mt-0.5">{port.name}</div>
+
+                {/* Smooth expanding live wave-height drawer */}
+                <div
+                  className={cn(
+                    'wg-drawer',
+                    isOn ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0'
+                  )}
+                >
+                  <div>
+                    <div
+                      className="inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[9px] font-mono font-semibold"
+                      style={{
+                        borderColor: `${col}44`,
+                        backgroundColor: 'rgba(2, 10, 22, 0.72)',
+                        color: col,
+                      }}
+                    >
+                      {entry?.loading ? (
+                        <span className="animate-pulse">SYNC…</span>
+                      ) : hs != null ? (
+                        <>
+                          <span>Hs {hs.toFixed(2)}m</span>
+                          {entry?.currentWave?.wave_period_s != null && (
+                            <span className="text-slate-300">• {entry.currentWave.wave_period_s.toFixed(1)}s</span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
-              {/* Crisp ON/OFF toggle pill */}
+
+              {/* Tactile spring ON/OFF toggle pill with sliding label */}
               <div
+                style={
+                  isOn
+                    ? {
+                        backgroundColor: col,
+                        borderColor: col,
+                        boxShadow: `0 0 14px ${col}99`,
+                      }
+                    : undefined
+                }
                 className={cn(
-                  'relative h-4 w-8 shrink-0 rounded-full border transition-colors',
-                  isOn ? 'bg-primary border-primary' : 'bg-slate-800 border-slate-600'
+                  'wg-switch-track relative flex h-5 w-11 shrink-0 items-center rounded-full border p-0.5',
+                  !isOn && 'bg-slate-900 border-slate-600/80 group-hover:border-slate-500'
                 )}
               >
                 <span
                   className={cn(
-                    'absolute top-0.5 h-2.5 w-2.5 rounded-full bg-[#030A14] transition-all',
-                    isOn ? 'left-4 bg-[#030A14]' : 'left-0.5 bg-slate-400'
+                    'pointer-events-none select-none text-[7px] font-mono font-extrabold tracking-tight transition-all duration-200',
+                    isOn
+                      ? 'ml-1 text-[#02101E] opacity-100 translate-x-0'
+                      : 'ml-auto mr-1 text-slate-400 opacity-90 translate-x-0'
                   )}
-                />
+                >
+                  {isOn ? 'ON' : 'OFF'}
+                </span>
+                <span
+                  className={cn(
+                    'wg-switch-thumb absolute left-0.5 top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full shadow-md',
+                    isOn ? 'translate-x-[22px] bg-[#02101E]' : 'translate-x-0 bg-slate-300'
+                  )}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
+                    style={{ backgroundColor: isOn ? col : '#475569' }}
+                  />
+                </span>
               </div>
             </button>
           );
@@ -323,12 +405,12 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
       </div>
 
       {activePorts.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-[#040914] p-8 text-center text-xs text-muted flex flex-col items-center gap-2">
+        <div className="wg-fade-up rounded-xl border border-dashed border-border bg-[#040914] p-8 text-center text-xs text-muted flex flex-col items-center gap-2">
           <Waves size={26} />
           <p>Turn ON one or more ports above to load live comparison graphs.</p>
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="wg-fade-up space-y-5">
           {/* Metric Selector + Live Bar Comparison */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
             <div className="rounded-xl bg-[#040914] border border-border p-3.5 space-y-3">
@@ -341,7 +423,15 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                     Side-by-side current reading for all turned-ON ports
                   </p>
                 </div>
-                <div className="inline-flex rounded-lg bg-surface-2 border border-border p-0.5 text-[10px] font-bold">
+                <div className="relative inline-grid grid-cols-4 rounded-lg bg-surface-2 border border-border p-0.5 text-[10px] font-bold">
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute top-0.5 bottom-0.5 w-[calc(25%-2px)] rounded-md bg-primary shadow-[0_0_12px_rgba(0,229,255,0.55)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                    style={{
+                      left: '2px',
+                      transform: `translateX(${(['hs', 'tp', 'current', 'wind'] as const).indexOf(metric) * 100}%)`,
+                    }}
+                  />
                   {(
                     [
                       ['hs', 'Wave'],
@@ -355,9 +445,9 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                       type="button"
                       onClick={() => setMetric(k)}
                       className={cn(
-                        'px-2 py-0.5 rounded-md transition-colors',
+                        'relative z-10 px-2.5 py-0.5 rounded-md transition-colors duration-200',
                         metric === k
-                          ? 'bg-primary text-[#030A14]'
+                          ? 'text-[#030A14]'
                           : 'text-slate-300 hover:text-white'
                       )}
                     >
@@ -380,7 +470,14 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                         fontSize: 11,
                       }}
                     />
-                    <Bar dataKey="value" name={`${metricMeta[metric].label} (${metricMeta[metric].unit})`} radius={[6, 6, 0, 0]}>
+                    <Bar
+                      dataKey="value"
+                      name={`${metricMeta[metric].label} (${metricMeta[metric].unit})`}
+                      radius={[6, 6, 0, 0]}
+                      isAnimationActive
+                      animationDuration={460}
+                      animationEasing="ease-out"
+                    >
                       {barData.map((entry) => (
                         <Cell key={entry.code} fill={entry.color} />
                       ))}
@@ -427,6 +524,9 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                         strokeWidth={2}
                         dot={false}
                         connectNulls
+                        isAnimationActive
+                        animationDuration={520}
+                        animationEasing="ease-out"
                       />
                     ))}
                   </LineChart>

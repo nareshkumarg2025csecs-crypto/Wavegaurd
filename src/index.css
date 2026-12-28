@@ -218,3 +218,95 @@
   border: 2px solid #030812;
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.75);
 }
+
+/* Tactile Spring Switch & Transition UI Elements */
+@keyframes wg-sonar-ripple {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes wg-sheen-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes wg-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wg-switch-thumb {
+  transition:
+    transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 220ms ease,
+    box-shadow 260ms ease;
+}
+
+.wg-switch-track {
+  transition:
+    background-color 240ms ease,
+    border-color 240ms ease,
+    box-shadow 280ms ease;
+}
+
+.wg-port-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms ease,
+    background-color 260ms ease,
+    box-shadow 300ms ease,
+    opacity 240ms ease;
+}
+
+.wg-port-card:active {
+  transform: scale(0.97);
+}
+
+.wg-port-card-active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.12) 50%,
+    transparent 100%
+  );
+  animation: wg-sheen-sweep 750ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+
+.wg-radar-ping {
+  animation: wg-sonar-ripple 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.wg-fade-up {
+  animation: wg-fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wg-drawer {
+  display: grid;
+  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.wg-drawer > div {
+  overflow: hidden;
+}
