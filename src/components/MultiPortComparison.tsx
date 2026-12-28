@@ -1,0 +1,511 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { RefreshCw, Waves } from './ui/FlatIcons';
+import { Card } from './ui/Card';
+import { MARITIME_PORTS, type MaritimePort } from './portsCatalog';
+import { cn } from '../lib/utils';
+
+const API_BASE =
+  (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:8008';
+
+const PORT_COLORS = [
+  '#00E5FF',
+  '#2DD4BF',
+  '#F59E0B',
+  '#A78BFA',
+  '#38BDF8',
+  '#34D399',
+  '#F43F5E',
+  '#60A5FA',
+  '#FBBF24',
+  '#C084FC',
+  '#4ADE80',
+  '#FB923C',
+  '#22D3EE',
+  '#F87171',
+  '#818CF8',
+];
+
+interface PortWaveSeriesPoint {
+  timestamp: string;
+  significant_wave_height_m: number | null;
+  wave_period_s: number | null;
+  wave_direction_deg: number | null;
+  swell_wave_height_m: number | null;
+  current_speed_ms: number | null;
+  current_direction_deg: number | null;
+}
+
+interface PortTelemetryCache {
+  port: MaritimePort;
+  loading: boolean;
+  error: boolean;
+  currentWave: PortWaveSeriesPoint | null;
+  series: PortWaveSeriesPoint[];
+  windSpeedMs: number | null;
+  windGustMs: number | null;
+  windDirDeg: number | null;
+}
+
+type CompareMetric = 'hs' | 'tp' | 'current' | 'wind';
+
+interface MultiPortComparisonProps {
+  activePortIds: string[];
+  onTogglePort: (portId: string) => void;
+  onSetPorts: (portIds: string[]) => void;
+  onFocusPort?: (port: MaritimePort) => void;
+}
+
+export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
+  activePortIds,
+  onTogglePort,
+  onSetPorts,
+  onFocusPort,
+}) => {
+  const [cache, setCache] = useState<Record<string, PortTelemetryCache>>({});
+  const [metric, setMetric] = useState<CompareMetric>('hs');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const lastRefreshTickRef = useRef(0);
+  const cacheRef = useRef<Record<string, PortTelemetryCache>>({});
+
+  useEffect(() => {
+    cacheRef.current = cache;
+  }, [cache]);
+
+  // Fetch real live wave/current & wind data only for turned-ON ports missing from cache (or all on manual Refresh)
+  useEffect(() => {
+    let aborted = false;
+    const isManualRefresh = refreshTick !== lastRefreshTickRef.current;
+    lastRefreshTickRef.current = refreshTick;
+
+    activePortIds.forEach((id) => {
+      const existing = cacheRef.current[id];
+      if (!isManualRefresh && existing && (existing.loading || (!existing.error && existing.currentWave))) {
+        return;
+      }
+      const port = MARITIME_PORTS.find((p) => p.id === id);
+      if (!port) return;
+
+      setCache((prev) => ({
+        ...prev,
+        [id]: {
+          port,
+          loading: true,
+          error: false,
+          currentWave: prev[id]?.currentWave ?? null,
+          series: prev[id]?.series ?? [],
+          windSpeedMs: prev[id]?.windSpeedMs ?? null,
+          windGustMs: prev[id]?.windGustMs ?? null,
+          windDirDeg: prev[id]?.windDirDeg ?? null,
+        },
+      }));
+
+      Promise.all([
+        fetch(`${API_BASE}/api/ocean/waves?lat=${port.lat}&lon=${port.lon}&forecast_days=2`).then((r) => r.json()),
+        fetch(`${API_BASE}/api/ocean/wind?lat=${port.lat}&lon=${port.lon}&forecast_days=1`).then((r) => r.json()).catch(() => null),
+      ])
+        .then(([wJson, windJson]) => {
+          if (aborted) return;
+          setCache((prev) => ({
+            ...prev,
+            [id]: {
+              port,
+              loading: false,
+              error: !wJson?.ok,
+              currentWave: wJson?.current ?? null,
+              series: Array.isArray(wJson?.series) ? wJson.series : [],
+              windSpeedMs: windJson?.current?.wind_speed_ms ?? null,
+              windGustMs: windJson?.current?.wind_gusts_ms ?? null,
+              windDirDeg: windJson?.current?.wind_direction_deg ?? null,
+            },
+          }));
+        })
+        .catch(() => {
+          if (aborted) return;
+          setCache((prev) => ({
+            ...prev,
+            [id]: {
+              port,
+              loading: false,
+              error: true,
+              currentWave: null,
+              series: [],
+              windSpeedMs: null,
+              windGustMs: null,
+              windDirDeg: null,
+            },
+          }));
+        });
+    });
+
+    return () => {
+      aborted = true;
+    };
+  }, [activePortIds, refreshTick]);
+
+  const activePorts = useMemo(
+    () =>
+      activePortIds
+        .map((id) => MARITIME_PORTS.find((p) => p.id === id))
+        .filter((p): p is MaritimePort => Boolean(p)),
+    [activePortIds]
+  );
+
+  const colorForPort = (id: string) => {
+    const idx = MARITIME_PORTS.findIndex((p) => p.id === id);
+    return PORT_COLORS[(idx >= 0 ? idx : 0) % PORT_COLORS.length];
+  };
+
+  const barData = useMemo(
+    () =>
+      activePorts.map((p) => {
+        const entry = cache[p.id];
+        const val =
+          metric === 'hs'
+            ? entry?.currentWave?.significant_wave_height_m
+            : metric === 'tp'
+            ? entry?.currentWave?.wave_period_s
+            : metric === 'current'
+            ? entry?.currentWave?.current_speed_ms
+            : entry?.windSpeedMs;
+        return {
+          code: p.code,
+          name: p.name,
+          value: val != null ? Number(val.toFixed(2)) : null,
+          missing: val == null,
+          color: colorForPort(p.id),
+        };
+      }),
+    [activePorts, cache, metric]
+  );
+
+  // Merge 48-hour forecast across all turned-ON ports (switches with selected metric, fallback to Hs for wind)
+  const lineMetric: 'hs' | 'tp' | 'current' = metric === 'wind' ? 'hs' : metric;
+  const lineData = useMemo(() => {
+    const byTime = new Map<string, Record<string, string | number | null>>();
+    for (const p of activePorts) {
+      const series = cache[p.id]?.series ?? [];
+      for (const pt of series.slice(0, 48)) {
+        const key = pt.timestamp.slice(5, 16).replace('T', ' ');
+        if (!byTime.has(key)) byTime.set(key, { time: key });
+        const v =
+          lineMetric === 'tp'
+            ? pt.wave_period_s
+            : lineMetric === 'current'
+            ? pt.current_speed_ms
+            : pt.significant_wave_height_m;
+        byTime.get(key)![p.code] = v;
+      }
+    }
+    return Array.from(byTime.values());
+  }, [activePorts, cache, lineMetric]);
+
+  const metricMeta: Record<CompareMetric, { label: string; unit: string }> = {
+    hs: { label: 'Sig. Wave Height', unit: 'm' },
+    tp: { label: 'Wave Period', unit: 's' },
+    current: { label: 'Current Speed', unit: 'm/s' },
+    wind: { label: 'Wind Speed (10m)', unit: 'm/s' },
+  };
+
+  const anyLoading = activePorts.some((p) => cache[p.id]?.loading);
+
+  return (
+    <Card
+      title={`Multi-Port Live Comparison (${activePorts.length} ON / ${MARITIME_PORTS.length})`}
+      subtitle="Flip any ports ON or OFF to compare live wave height, period, ocean current & wind speed side-by-side in graphs (live Open-Meteo data — zero fabricated values)."
+      action={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              onSetPorts(['INMAA', 'INENR', 'INPNY', 'INVTZ', 'INPRT'])
+            }
+            className="rounded-lg border border-border bg-surface-2 px-2 py-1 text-[10px] font-semibold text-sky-300 hover:border-primary/45"
+          >
+            Bay of Bengal (5)
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetPorts(MARITIME_PORTS.map((p) => p.id))}
+            className="rounded-lg border border-border bg-surface-2 px-2 py-1 text-[10px] font-semibold text-teal-300 hover:border-primary/45"
+          >
+            All ON
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetPorts([])}
+            className="rounded-lg border border-border bg-surface-2 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:border-amber-400/50"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={() => setRefreshTick((t) => t + 1)}
+            disabled={anyLoading || activePorts.length === 0}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[10px] font-bold text-[#030A14] hover:bg-primary-hover disabled:opacity-50"
+          >
+            <RefreshCw size={12} className={anyLoading ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+        </div>
+      }
+    >
+      {/* ON / OFF Switch Grid for all 15 real maritime ports */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-5">
+        {MARITIME_PORTS.map((port) => {
+          const isOn = activePortIds.includes(port.id);
+          const col = colorForPort(port.id);
+          const entry = cache[port.id];
+          return (
+            <button
+              key={port.id}
+              type="button"
+              onClick={() => onTogglePort(port.id)}
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-all',
+                isOn
+                  ? 'bg-primary/10 border-primary/50 shadow-[0_0_16px_-6px_rgba(0,229,255,0.45)]'
+                  : 'bg-surface-2/60 border-border hover:border-primary/30 opacity-75 hover:opacity-100'
+              )}
+              title={`${port.name} (${port.basin}) — click to turn ${isOn ? 'OFF' : 'ON'}`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: isOn ? col : '#475569' }}
+                  />
+                  <span className="text-[11px] font-mono font-bold text-heading truncate">
+                    {port.code}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-300 truncate">{port.name}</div>
+                {isOn && (
+                  <div className="text-[9px] font-mono text-primary mt-0.5 truncate">
+                    {entry?.loading
+                      ? 'Loading...'
+                      : entry?.currentWave?.significant_wave_height_m != null
+                      ? `Hs ${entry.currentWave.significant_wave_height_m.toFixed(2)}m`
+                      : '—'}
+                  </div>
+                )}
+              </div>
+              {/* Crisp ON/OFF toggle pill */}
+              <div
+                className={cn(
+                  'relative h-4 w-8 shrink-0 rounded-full border transition-colors',
+                  isOn ? 'bg-primary border-primary' : 'bg-slate-800 border-slate-600'
+                )}
+              >
+                <span
+                  className={cn(
+                    'absolute top-0.5 h-2.5 w-2.5 rounded-full bg-[#030A14] transition-all',
+                    isOn ? 'left-4 bg-[#030A14]' : 'left-0.5 bg-slate-400'
+                  )}
+                />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {activePorts.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-[#040914] p-8 text-center text-xs text-muted flex flex-col items-center gap-2">
+          <Waves size={26} />
+          <p>Turn ON one or more ports above to load live comparison graphs.</p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Metric Selector + Live Bar Comparison */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <div className="rounded-xl bg-[#040914] border border-border p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-white">
+                    Live Snapshot — {metricMeta[metric].label} ({metricMeta[metric].unit})
+                  </h3>
+                  <p className="text-[10px] text-slate-400">
+                    Side-by-side current reading for all turned-ON ports
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg bg-surface-2 border border-border p-0.5 text-[10px] font-bold">
+                  {(
+                    [
+                      ['hs', 'Wave'],
+                      ['tp', 'Period'],
+                      ['current', 'Current'],
+                      ['wind', 'Wind'],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setMetric(k)}
+                      className={cn(
+                        'px-2 py-0.5 rounded-md transition-colors',
+                        metric === k
+                          ? 'bg-primary text-[#030A14]'
+                          : 'text-slate-300 hover:text-white'
+                      )}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="h-[250px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={barData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(56,189,248,0.12)" />
+                    <XAxis dataKey="code" tick={{ fill: '#E2E8F0', fontSize: 10 }} />
+                    <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} unit={` ${metricMeta[metric].unit}`} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#07111F',
+                        border: '1px solid rgba(56,189,248,0.35)',
+                        borderRadius: 10,
+                        fontSize: 11,
+                      }}
+                    />
+                    <Bar dataKey="value" name={`${metricMeta[metric].label} (${metricMeta[metric].unit})`} radius={[6, 6, 0, 0]}>
+                      {barData.map((entry) => (
+                        <Cell key={entry.code} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* 48-Hour Multi-Port Wave Height Overlay Line Chart */}
+            <div className="rounded-xl bg-[#040914] border border-border p-3.5 space-y-3">
+              <div>
+                <h3 className="text-xs font-bold text-white">
+                  48-Hour Forecast Overlay — {metricMeta[lineMetric].label} ({metricMeta[lineMetric].unit})
+                </h3>
+                <p className="text-[10px] text-slate-400">
+                  {metric === 'wind'
+                    ? 'Showing 48h wave height overlay (wind uses current 10m snapshot)'
+                    : 'Compare 48-hour trends across every turned-ON port'}
+                </p>
+              </div>
+              <div className="h-[250px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={lineData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(56,189,248,0.12)" />
+                    <XAxis dataKey="time" tick={{ fill: '#94A3B8', fontSize: 10 }} minTickGap={26} />
+                    <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} unit={` ${metricMeta[lineMetric].unit}`} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#07111F',
+                        border: '1px solid rgba(56,189,248,0.35)',
+                        borderRadius: 10,
+                        fontSize: 11,
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 10 }} />
+                    {activePorts.map((p) => (
+                      <Line
+                        key={p.id}
+                        type="monotone"
+                        dataKey={p.code}
+                        name={p.code}
+                        stroke={colorForPort(p.id)}
+                        strokeWidth={2}
+                        dot={false}
+                        connectNulls
+                      />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Comparison Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[10px] uppercase tracking-wider text-muted border-b border-border">
+                <tr>
+                  <th className="py-2 pr-3">Port</th>
+                  <th className="py-2 pr-3">Wave Hs</th>
+                  <th className="py-2 pr-3">Period Tp</th>
+                  <th className="py-2 pr-3">Wave Dir</th>
+                  <th className="py-2 pr-3">Swell</th>
+                  <th className="py-2 pr-3">Current</th>
+                  <th className="py-2 pr-3">Wind (10m)</th>
+                  <th className="py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 tabular-nums">
+                {activePorts.map((p) => {
+                  const e = cache[p.id];
+                  const hs = e?.currentWave?.significant_wave_height_m;
+                  const status =
+                    hs == null ? '—' : hs >= 2.5 ? 'High Seas' : hs >= 1.2 ? 'Elevated' : 'Optimal';
+                  const stClass =
+                    status === 'High Seas'
+                      ? 'bg-danger-light text-danger border-danger/35'
+                      : status === 'Elevated'
+                      ? 'bg-warning-light text-warning border-warning/35'
+                      : 'bg-success-light text-success border-success/35';
+                  return (
+                    <tr key={p.id} className="hover:bg-white/[0.03]">
+                      <td className="py-2 pr-3 font-semibold text-heading whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onFocusPort?.(p)}
+                          className="inline-flex items-center gap-1.5 hover:text-primary"
+                        >
+                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: colorForPort(p.id) }} />
+                          <span>{p.code}</span>
+                          <span className="text-slate-400 font-normal">• {p.name}</span>
+                        </button>
+                      </td>
+                      <td className="py-2 pr-3 font-bold text-primary">
+                        {hs != null ? `${hs.toFixed(2)} m` : '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-sky-300">
+                        {e?.currentWave?.wave_period_s != null ? `${e.currentWave.wave_period_s.toFixed(1)} s` : '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-slate-300">
+                        {e?.currentWave?.wave_direction_deg != null ? `${e.currentWave.wave_direction_deg}°` : '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-teal-300">
+                        {e?.currentWave?.swell_wave_height_m != null ? `${e.currentWave.swell_wave_height_m.toFixed(2)} m` : '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-teal-200">
+                        {e?.currentWave?.current_speed_ms != null ? `${e.currentWave.current_speed_ms.toFixed(2)} m/s` : '—'}
+                      </td>
+                      <td className="py-2 pr-3 text-ocean-indigo">
+                        {e?.windSpeedMs != null ? `${e.windSpeedMs.toFixed(1)} m/s` : '—'}
+                      </td>
+                      <td className="py-2">
+                        <span className={cn('rounded-full border px-2 py-0.5 text-[10px] font-bold', status === '—' ? 'bg-white/5 text-muted border-border' : stClass)}>
+                          {status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+};

@@ -27,7 +27,9 @@ import {
 } from 'recharts';
 import { Card } from '../components/ui/Card';
 import { CesiumGodEyeMap, type GlobalDevicePin } from '../components/CesiumGodEyeMap';
+import { MultiPortComparison } from '../components/MultiPortComparison';
 import { OCEAN_ELEMENTS } from '../components/oceanElementsCatalog';
+import type { MaritimePort } from '../components/portsCatalog';
 import { cn } from '../lib/utils';
 import type { DeviceLocationRecord } from './LocationPage';
 
@@ -136,6 +138,19 @@ export const OceanDataPage: React.FC = () => {
 
   // Separate clearly labeled Emergency Demonstration Scenario
   const [scenario, setScenario] = useState<string | null>(null);
+
+  // Multi-port ON/OFF comparison state synced with CesiumJS map port card & markers
+  const [activePortIds, setActivePortIds] = useState<string[]>(['INMAA', 'INVTZ', 'INCOK']);
+  const [focusPortRequest, setFocusPortRequest] = useState<{ port: MaritimePort; seq: number } | null>(null);
+  const togglePortId = useCallback((portId: string) => {
+    setActivePortIds((prev) =>
+      prev.includes(portId) ? prev.filter((id) => id !== portId) : [...prev, portId]
+    );
+  }, []);
+  const handleFocusPort = useCallback((port: MaritimePort) => {
+    setFocusPortRequest((prev) => ({ port, seq: (prev?.seq ?? 0) + 1 }));
+    window.scrollTo({ top: 320, behavior: 'smooth' });
+  }, []);
 
   const loadOceanData = useCallback(async () => {
     setLoading(true);
@@ -469,8 +484,19 @@ export const OceanDataPage: React.FC = () => {
           defaultShowPorts
           defaultShowWaveSim
           defaultShowFleet
+          activePortIds={activePortIds}
+          onTogglePortId={togglePortId}
+          focusPortRequest={focusPortRequest}
         />
       </Card>
+
+      {/* Multi-Port ON/OFF Switch & Live Comparison Graphs */}
+      <MultiPortComparison
+        activePortIds={activePortIds}
+        onTogglePort={togglePortId}
+        onSetPorts={setActivePortIds}
+        onFocusPort={handleFocusPort}
+      />
 
       {/* Forecast Timeline + Wave Chart */}
       <Card

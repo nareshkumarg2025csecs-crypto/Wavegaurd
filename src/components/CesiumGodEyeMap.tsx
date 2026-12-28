@@ -147,6 +147,9 @@ interface CesiumGodEyeMapProps {
   defaultShowPorts?: boolean;
   defaultShowWaveSim?: boolean;
   defaultShowFleet?: boolean;
+  activePortIds?: string[];
+  onTogglePortId?: (portId: string) => void;
+  focusPortRequest?: { port: MaritimePort; seq: number } | null;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -264,6 +267,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   defaultShowPorts = false,
   defaultShowWaveSim = false,
   defaultShowFleet = false,
+  activePortIds,
+  onTogglePortId,
+  focusPortRequest = null,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1461,6 +1467,17 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     selectPortRef.current = selectPort;
   }, [selectPort]);
 
+  const lastFocusSeqRef = useRef<number>(0);
+
+  // Allow external MultiPortComparison table rows to focus & fly to a port on the Cesium globe
+  useEffect(() => {
+    if (!focusPortRequest || loadState !== 'ready') return;
+    if (focusPortRequest.seq === lastFocusSeqRef.current) return;
+    lastFocusSeqRef.current = focusPortRequest.seq;
+    const raf = window.requestAnimationFrame(() => selectPort(focusPortRequest.port));
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusPortRequest, loadState, selectPort]);
+
   useEffect(() => {
     if (!showPorts && !showWaveSim) return;
     const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
@@ -1491,28 +1508,32 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     const ds = new Cesium.CustomDataSource('waveguard-ports');
     for (const port of MARITIME_PORTS) {
       const isSel = selectedPort?.id === port.id;
+      const isOn = Boolean(activePortIds?.includes(port.id));
+      const dotColor = isSel ? '#00E5FF' : isOn ? '#2DD4BF' : '#F59E0B';
+      const labelColor = isSel ? '#FFFFFF' : isOn ? '#99F6E4' : '#FDE68A';
+      const labelBg = isSel ? '#06203A' : isOn ? '#052E2B' : '#030812';
       ds.entities.add({
         id: `port-${port.id}`,
         position: Cesium.Cartesian3.fromDegrees(port.lon, port.lat, 35),
         properties: { portId: port.id },
         point: {
-          pixelSize: isSel ? 13 : 9,
-          color: Cesium.Color.fromCssColorString(isSel ? '#00E5FF' : '#F59E0B'),
-          outlineColor: Cesium.Color.WHITE,
-          outlineWidth: isSel ? 2.5 : 1.5,
+          pixelSize: isSel ? 14 : isOn ? 11 : 8,
+          color: Cesium.Color.fromCssColorString(dotColor),
+          outlineColor: isOn ? Cesium.Color.fromCssColorString('#00E5FF') : Cesium.Color.WHITE,
+          outlineWidth: isSel ? 2.5 : isOn ? 2.0 : 1.2,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
         label: {
-          text: isSel ? `⚓ ${port.name} (${port.code})` : port.code,
-          font: isSel ? '700 11px Inter, sans-serif' : '600 9.5px Inter, sans-serif',
-          fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : '#FDE68A'),
+          text: isSel ? `⚓ ${port.name} (${port.code})${isOn ? ' • ON' : ''}` : isOn ? `${port.code} • ON` : port.code,
+          font: isSel ? '700 11px Inter, sans-serif' : isOn ? '700 9.5px Inter, sans-serif' : '600 9.5px Inter, sans-serif',
+          fillColor: Cesium.Color.fromCssColorString(labelColor),
           showBackground: true,
-          backgroundColor: Cesium.Color.fromCssColorString(isSel ? '#06203A' : '#030812').withAlpha(0.88),
+          backgroundColor: Cesium.Color.fromCssColorString(labelBg).withAlpha(0.88),
           backgroundPadding: new Cesium.Cartesian2(6, 3),
           pixelOffset: new Cesium.Cartesian2(0, -16),
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          distanceDisplayCondition: isSel
+          distanceDisplayCondition: isSel || isOn
             ? new Cesium.DistanceDisplayCondition(0, 12000000)
             : new Cesium.DistanceDisplayCondition(0, 4500000),
         },
@@ -1520,7 +1541,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     }
     viewer.dataSources.add(ds);
     portsDsRef.current = ds;
-  }, [loadState, selectedPort, showPorts]);
+  }, [activePortIds, loadState, selectedPort, showPorts]);
 
   // Live animated wave crests on Cesium Earth
   useEffect(() => {
@@ -2077,6 +2098,41 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                 </div>
               </div>
               <div className="text-[8.5px] text-slate-400">Live wave/current forecast via Open-Meteo Marine (not AIS vessel traffic)</div>
+              {onTogglePortId && (
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800">
+                  <span className="text-[9px] text-slate-300">
+                    Graph Compare ({activePortIds?.length ?? 0} ON)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onTogglePortId(selectedPort.id)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-bold transition-colors',
+                      activePortIds?.includes(selectedPort.id)
+                        ? 'bg-primary/20 border-primary text-primary'
+                        : 'bg-slate-900 border-slate-600 text-slate-300 hover:border-primary/50'
+                    )}
+                    title={`Turn ${selectedPort.code} ${activePortIds?.includes(selectedPort.id) ? 'OFF' : 'ON'} in the comparison graph`}
+                  >
+                    <span
+                      className={cn(
+                        'relative inline-flex h-3 w-6 rounded-full transition-colors',
+                        activePortIds?.includes(selectedPort.id) ? 'bg-primary' : 'bg-slate-700'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'absolute top-0.5 h-2 w-2 rounded-full transition-all',
+                          activePortIds?.includes(selectedPort.id)
+                            ? 'left-3.5 bg-[#030A14]'
+                            : 'left-0.5 bg-slate-300'
+                        )}
+                      />
+                    </span>
+                    {activePortIds?.includes(selectedPort.id) ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
