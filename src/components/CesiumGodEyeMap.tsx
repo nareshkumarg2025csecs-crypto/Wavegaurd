@@ -40,6 +40,7 @@ import {
   type LiveAisPayload,
   type LiveAisVessel,
 } from './GlobalAisVessels';
+import { createCesiumWaterPrimitive } from './CesiumWaterSurface';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
@@ -253,6 +254,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const marineDsRef = useRef<any>(null);
   const portsDsRef = useRef<any>(null);
   const waveSimDsRef = useRef<any>(null);
+  const waterPrimitiveRef = useRef<any>(null);
   const orbitActiveRef = useRef(false);
   const orbitListenerRef = useRef<(() => void) | null>(null);
   const lastCoordKeyRef = useRef<string>('');
@@ -1741,6 +1743,24 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       aborted = true;
     };
   }, [selectedPort, showPorts, showWaveSim, targetLat, targetLng]);
+
+  // Built-in Cesium Water material primitive (animated normal-mapped ripples over Bay of Bengal)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+
+    const primitive = createCesiumWaterPrimitive(Cesium);
+    viewer.scene.primitives.add(primitive);
+    waterPrimitiveRef.current = primitive;
+
+    return () => {
+      if (waterPrimitiveRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
+        viewerRef.current.scene.primitives.remove(waterPrimitiveRef.current);
+      }
+      waterPrimitiveRef.current = null;
+    };
+  }, [loadState]);
 
   // 15 real maritime & WAVEGUARD test ports
   useEffect(() => {
