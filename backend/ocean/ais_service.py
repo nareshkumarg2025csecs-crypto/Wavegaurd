@@ -96,6 +96,22 @@ def classify_ship_type(code: int | None) -> str:
     return "Vessel"
 
 
+def _is_valid_marine_vessel(mmsi: int, lat: float, lon: float, sog: float | None, type_code: int | None) -> bool:
+    """Strictly reject non-ship AIS transmitters (aircraft, base stations, land AtoNs, spoofed inland beacons)."""
+    ms = str(mmsi)
+    # 00xxxxxxx = coast station, 111xxxxxx = SAR aircraft, 99xxxxxxx = AtoN buoy/lighthouse, 970/972/974 = EPIRB/MOB
+    if ms.startswith(("00", "111", "99", "970", "972", "974", "8")):
+        return False
+    # Filter impossible vessel speeds (e.g. 80kt helicopters/aircraft leaking into marine feeds)
+    max_sog = 52.0 if (type_code is not None and 40 <= type_code <= 49) else 40.0
+    if sog is not None and sog > max_sog:
+        return False
+    # Filter known inland GPS-spoofed cluster in western Russia (far east of Baltic/Gulf of Finland)
+    if 52.0 <= lat <= 59.5 and 30.8 <= lon <= 45.0:
+        return False
+    return True
+
+
 def _normalize_openwaters(feat: dict[str, Any], region_id: str) -> dict[str, Any] | None:
     geom = feat.get("geometry") or {}
     coords = geom.get("coordinates")
@@ -119,6 +135,8 @@ def _normalize_openwaters(feat: dict[str, Any], region_id: str) -> dict[str, Any
     hdg_raw = p.get("heading")
     hdg = float(hdg_raw) if isinstance(hdg_raw, (int, float)) and 0 <= hdg_raw < 360 else None
     type_code = p.get("type") if isinstance(p.get("type"), int) else None
+    if not _is_valid_marine_vessel(int(mmsi), float(lat), float(lon), sog, type_code):
+        return None
 
     return {
         "mmsi": int(mmsi),
@@ -281,6 +299,8 @@ class GlobalAISService:
                 hdg = float(hdg_raw) if isinstance(hdg_raw, (int, float)) and 0 <= hdg_raw < 360 else None
                 meta = self._digitraffic_meta.get(int(mmsi), {})
                 t_code = meta.get("type")
+                if not _is_valid_marine_vessel(int(mmsi), float(lat), float(lon), sog, t_code):
+                    continue
                 ts_ext = p.get("timestampExternal")
                 pos_iso = (
                     time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts_ext / 1000.0))
@@ -480,16 +500,19 @@ class GlobalAISService:
                         sources_used.append("Open Waters AIS")
 
             # Balanced global selection storing up to 1,800 vessels so `moving_only` works smoothly in memory
+            # IMPORTANT: cap Digitraffic Baltic bucket when Open Waters global corridors are present so Baltic never overwhelms the world!
             selected: list[dict[str, Any]] = []
             max_store = 1800
             if buckets:
-                per_bucket_cap = max(40, max_store // max(1, len(buckets)))
+                non_baltic = [b for b in buckets if b[0] != "baltic"]
+                per_bucket_cap = max(35, max_store // max(1, len(buckets)))
                 overflow: list[tuple[str, dict[str, Any]]] = []
                 for cid, rows in buckets:
-                    take = rows[:per_bucket_cap]
+                    cap = min(per_bucket_cap, 90) if (cid == "baltic" and non_baltic) else per_bucket_cap
+                    take = rows[:cap]
                     selected.extend(take)
                     per_region[cid]["shown"] = len(take)
-                    for extra in rows[per_bucket_cap:]:
+                    for extra in rows[cap:]:
                         overflow.append((cid, extra))
                 if len(selected) < max_store and overflow:
                     overflow.sort(key=lambda pair: (1 if pair[1]["moving"] else 0, pair[1]["sog"] or 0.0), reverse=True)

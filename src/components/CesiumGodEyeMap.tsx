@@ -318,6 +318,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [showGlobalShips, setShowGlobalShips] = useState(false);
   const [showShipsPanel, setShowShipsPanel] = useState(false);
   const [aisMovingOnly, setAisMovingOnly] = useState(false);
+  const [aisTypeFilter, setAisTypeFilter] = useState<string>('ALL');
   const [aisShowBoxes, setAisShowBoxes] = useState(true);
   const [aisShowLabels, setAisShowLabels] = useState(true);
   const [aisShowVectors, setAisShowVectors] = useState(true);
@@ -1341,6 +1342,29 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [aisAutoRefresh, fetchLiveShips, showGlobalShips]);
 
+  // Helper: matches selected vessel-type filter chip
+  const matchesAisFilter = useCallback(
+    (v: LiveAisVessel) => {
+      if (aisMovingOnly && !v.moving) return false;
+      if (aisTypeFilter === 'ALL') return true;
+      const lbl = (v.type_label || '').toLowerCase();
+      if (aisTypeFilter === 'CARGO') return lbl.includes('cargo');
+      if (aisTypeFilter === 'TANKER') return lbl.includes('tanker');
+      if (aisTypeFilter === 'PASS') return lbl.includes('passenger') || lbl.includes('high-speed');
+      if (aisTypeFilter === 'FISH') return lbl.includes('fishing');
+      if (aisTypeFilter === 'TUG') return lbl.includes('tug') || lbl.includes('towing') || lbl.includes('pilot') || lbl.includes('tender') || lbl.includes('dredg');
+      if (aisTypeFilter === 'MIL') return lbl.includes('military') || lbl.includes('law') || lbl.includes('search');
+      if (aisTypeFilter === 'CRAFT') return lbl.includes('sailing') || lbl.includes('pleasure') || lbl.includes('craft');
+      return true;
+    },
+    [aisMovingOnly, aisTypeFilter]
+  );
+
+  const visibleAisVessels = useMemo(
+    () => (aisData?.vessels ?? []).filter(matchesAisFilter),
+    [aisData, matchesAisFilter]
+  );
+
   // Render crisp God's Eye View BLUE/WHITE corner-bracket reticles, orbital callsigns & COG heading vectors
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -1350,15 +1374,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       viewer.dataSources.remove(liveShipsDsRef.current, true);
       liveShipsDsRef.current = null;
     }
-    if (!showGlobalShips || !aisData?.vessels?.length) return;
+    if (!showGlobalShips || !visibleAisVessels.length) return;
 
     const ds = new Cesium.CustomDataSource('waveguard-global-ais');
     const selMmsi = selectedVessel?.mmsi ?? null;
     // Promote top 2 fastest moving vessels per corridor to orbital callsign tags (matching God's Eye View space look)
     const regionCallsignCount = new Map<string, number>();
 
-    for (const v of aisData.vessels) {
-      if (aisMovingOnly && !v.moving) continue;
+    for (const v of visibleAisVessels) {
       const isSel = selMmsi === v.mmsi;
       const heading = v.heading ?? v.cog ?? null;
       const iconState = isSel ? 'selected' : v.moving ? 'moving' : 'moored';
@@ -1373,11 +1396,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         }
       }
 
-      // Forward heading vector derived strictly from real COG/heading & SOG
+      // Forward heading vector derived strictly from real COG/heading & SOG (realistic short maritime length)
       let vectorPos: any = undefined;
       if (aisShowVectors && v.moving && heading !== null && v.sog !== null && v.sog > 0.5) {
         const rad = (heading * Math.PI) / 180;
-        const lenDeg = Math.min(1.6, Math.max(0.18, v.sog * 0.045));
+        const lenDeg = Math.min(0.65, Math.max(0.12, v.sog * 0.022));
         const cosLat = Math.max(0.25, Math.cos((v.lat * Math.PI) / 180));
         const endLat = Math.max(-85, Math.min(85, v.lat + Math.cos(rad) * lenDeg));
         const endLon = v.lon + (Math.sin(rad) * lenDeg) / cosLat;
@@ -1435,7 +1458,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
     viewer.dataSources.add(ds);
     liveShipsDsRef.current = ds;
-  }, [aisData, aisMovingOnly, aisShowBoxes, aisShowLabels, aisShowVectors, loadState, selectedVessel, showGlobalShips]);
+  }, [aisShowBoxes, aisShowLabels, aisShowVectors, loadState, selectedVessel, showGlobalShips, visibleAisVessels]);
 
   // Render real live AIS wake/track polyline (blue) + projected forward course arc (red) for selected ship
   useEffect(() => {
@@ -1477,13 +1500,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       const rad = (selHeading * Math.PI) / 180;
       const cosLat = Math.max(0.25, Math.cos((selectedVessel.lat * Math.PI) / 180));
       const stepCount = 12;
-      const totalDeg = Math.min(24, Math.max(4, (selectedVessel.sog ?? 10) * 0.65));
+      const totalDeg = Math.min(3.2, Math.max(0.6, (selectedVessel.sog ?? 10) * 0.14));
       const arc: number[] = [];
       for (let i = 0; i <= stepCount; i++) {
         const f = i / stepCount;
         const pLat = Math.max(-85, Math.min(85, selectedVessel.lat + Math.cos(rad) * totalDeg * f));
         const pLon = selectedVessel.lon + ((Math.sin(rad) * totalDeg * f) / cosLat);
-        const arcAlt = 80 + Math.sin(f * Math.PI) * 140000 * Math.min(1, totalDeg / 18);
+        const arcAlt = 80 + Math.sin(f * Math.PI) * 32000;
         arc.push(pLon, pLat, arcAlt);
       }
       ds.entities.add({
@@ -2147,7 +2170,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             title="Live Global Ships (Open Waters AIS — Blue Box tracking worldwide)"
           >
             <span className={cn('inline-block h-2 w-2 rounded-[1px] border', showGlobalShips ? 'border-[#021120] bg-[#021120]/25' : 'border-[#00B8FF] bg-[#00B8FF]/30')} />
-            {showGlobalShips ? `LIVE SHIPS (${aisMovingOnly ? (aisData?.moving_returned ?? '…') : (aisData?.returned_count ?? '…')})` : 'GLOBAL SHIPS'}
+            {showGlobalShips ? `LIVE SHIPS (${aisData ? visibleAisVessels.length : '…'})` : 'GLOBAL SHIPS'}
           </button>
         </div>
 
@@ -2415,9 +2438,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                 {/* Blue Box Live Telemetry Counters */}
                 <div className="grid grid-cols-3 gap-1.5 text-center">
                   <div className="rounded-lg border border-[#00A8FF]/40 bg-[#041528] py-1.5 px-1">
-                    <div className="text-[8px] text-sky-300">{aisMovingOnly ? 'SHOWN' : 'TRACKED'}</div>
+                    <div className="text-[8px] text-sky-300">{aisMovingOnly || aisTypeFilter !== 'ALL' ? 'SHOWN' : 'TRACKED'}</div>
                     <div className="text-xs font-bold text-white tabular-nums">
-                      {aisLoading ? '…' : aisMovingOnly ? (aisData?.moving_returned ?? 0) : (aisData?.returned_count ?? 0)}
+                      {aisLoading ? '…' : visibleAisVessels.length}
                     </div>
                   </div>
                   <div className="rounded-lg border border-[#00E5FF]/50 bg-[#041B2E] py-1.5 px-1">
@@ -2455,6 +2478,44 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     AIS error: {aisError}
                   </div>
                 )}
+
+                {/* Vessel Type Filter Chips (Instant in-memory) */}
+                <div className="space-y-1 border-t border-[#00A8FF]/25 pt-2">
+                  <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">
+                    Vessel Category Filter
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        ['ALL', 'ALL'],
+                        ['CARGO', 'CARGO'],
+                        ['TANKER', 'TANKER'],
+                        ['PASS', 'PASSENGER'],
+                        ['FISH', 'FISHING'],
+                        ['TUG', 'TUG/PILOT'],
+                        ['MIL', 'PATROL/SAR'],
+                        ['CRAFT', 'SAIL/KART'],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setAisTypeFilter(k)}
+                        className={cn(
+                          'rounded border px-1.5 py-0.5 text-[8px] font-bold transition-colors',
+                          aisTypeFilter === k
+                            ? 'bg-[#00B8FF] border-[#7DF3FF] text-[#021120]'
+                            : 'bg-[#06182C] border-[#00A8FF]/30 text-sky-100 hover:border-[#00E5FF]'
+                        )}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[7.5px] text-slate-400 leading-snug pt-0.5">
+                    Submarines do not broadcast public AIS when submerged. Use <strong className="text-emerald-300">Local Demo Corridor (13)</strong> above for the illustrative AUV submarine &amp; deep-sea ROV.
+                  </p>
+                </div>
 
                 {/* Moving Objects Filter Switches */}
                 <div className="space-y-1 border-t border-[#00A8FF]/25 pt-2">
@@ -2774,7 +2835,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         <span><strong className="text-teal-300">ERR</strong> ±{accuracyM.toFixed(1)} m</span>
         <span><strong className="text-sky-300">LAYERS</strong> {enabledLayerIds.length}</span>
         {showGlobalShips && (
-          <span><strong className="text-[#00B8FF]">▣ SHIPS</strong> {aisMovingOnly ? (aisData?.moving_returned ?? 0) : (aisData?.returned_count ?? 0)}</span>
+          <span><strong className="text-[#00B8FF]">▣ SHIPS</strong> {visibleAisVessels.length}</span>
         )}
         <span className="text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
