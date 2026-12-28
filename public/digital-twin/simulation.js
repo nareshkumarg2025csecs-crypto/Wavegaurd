@@ -106,6 +106,20 @@
       currentIntensity: 95,
       description: 'Peak storm surge triggering simulated automatic power cutoff.',
     },
+    TSUNAMI: {
+      id: 'TSUNAMI',
+      label: 'Tsunami Bore',
+      waveHeightCm: 14.5,
+      amplitudeCm: 14.5,
+      frequencyHz: 0.32,
+      periodS: 3.12,
+      directionDeg: -12,
+      speedMult: 2.35,
+      windIntensity: 96,
+      currentIntensity: 100,
+      restricted: true,
+      description: 'Authorized Lab-Engineer-only 3-phase tsunami: sea drawdown -> traveling solitary bore wall -> soliton train.',
+    },
   };
 
   const DEFAULT_THRESHOLDS = {
@@ -469,28 +483,79 @@
     ]),
   };
 
-  // Multi-component directional ocean surface elevation (returns Three.js Y units)
+  // Sharp trochoidal (Gerstner-inspired) peaked crest helper: wide flat troughs, crisp peaked crests
+  function trochoid(arg, steepness) {
+    const s = 0.5 + 0.5 * Math.sin(arg);
+    return Math.pow(s, steepness) * 2.0 - 1.0;
+  }
+
+  // Returns exact 3-phase tsunami surface offset (Drawdown -> Massive Solitary Bore -> Soliton Train)
+  function sampleTsunamiWave(along, cross, tSec, ampUnits) {
+    const cycle = tSec % 30.0;
+    // Phase 1: Sea visibly recedes / draws down (0–5.5 s)
+    if (cycle < 5.5) {
+      const p = cycle / 5.5;
+      const drawdown = -Math.sin(p * Math.PI * 0.85) * ampUnits * 0.95;
+      return drawdown + Math.sin(cross * 0.16 - tSec * 1.1) * 0.12;
+    }
+    // Phase 2: Giant traveling solitary sech² tsunami bore wall (5.5–17.5 s)
+    if (cycle < 17.5) {
+      const p = (cycle - 5.5) / 12.0;
+      const frontX = -42 + p * 84;
+      const dist = along - frontX;
+      const sech = 1.0 / Math.cosh(dist * 0.13);
+      const wall = sech * sech * ampUnits * 2.45;
+      // Sharp plunging front lip turbulence
+      const lip = Math.exp(-Math.pow(dist + 2.8, 2) / 14) * ampUnits * 0.58 * Math.cos(cross * 0.48 - tSec * 2.6);
+      const drawdownPre = dist < 0 ? 0 : -Math.exp(-Math.pow(dist - 12, 2) / 60) * ampUnits * 0.65;
+      return wall + lip + drawdownPre;
+    }
+    // Phase 3: High-energy decaying trailing soliton train (17.5–30 s)
+    const decay = Math.exp(-(cycle - 17.5) * 0.11);
+    const train = Math.sin(along * 0.24 - tSec * 2.2) * ampUnits * 0.92 * decay;
+    const secondary = trochoid(cross * 0.34 - tSec * 1.85, 2.2) * ampUnits * 0.35 * decay;
+    return train + secondary;
+  }
+
+  function getTsunamiPhaseLabel() {
+    if (state.scenario !== 'TSUNAMI') return '';
+    const cycle = (state.scenarioElapsedSec || 0) % 30.0;
+    if (cycle < 5.5) return 'PHASE 1: SEA DRAWDOWN (RECEDING)';
+    if (cycle < 17.5) return 'PHASE 2: SOLITARY BORE WALL IMPACT';
+    return 'PHASE 3: TRAILING SOLITON TRAIN';
+  }
+
+  // Multi-octave directional Gerstner-inspired trochoidal wave surface (returns Three.js Y units)
   function sampleWaveSurface(x, z, phaseOverride) {
     const ph = phaseOverride !== undefined ? phaseOverride : state.phase;
-    const ampUnits = Math.max(0.08, state.env.amplitudeCm * DIMENSIONS.unitScale * 1.15);
+    const baseAmp = Math.max(0.08, state.env.amplitudeCm * DIMENSIONS.unitScale * 1.18);
     const dirRad = (state.env.directionDeg * Math.PI) / 180;
     const dx = Math.cos(dirRad);
     const dz = Math.sin(dirRad);
     const along = x * dx + z * dz;
     const cross = -x * dz + z * dx;
 
-    const windChop = (state.env.windIntensity / 100) * 0.22;
-    const currentDrift = (state.env.currentIntensity / 100) * 0.14;
+    const windNorm = state.env.windIntensity / 100;
+    const currNorm = state.env.currentIntensity / 100;
+    const steep = 1.25 + windNorm * 1.35 + (state.scenario === 'STORM' ? 0.5 : 0);
 
     // Surge envelope smoothly boosts height during Simulate Wave Surge
-    const surgeBoost = state.surgeRemainingSec > 0 ? 1 + Math.sin(Math.min(1, state.surgeRemainingSec / 4) * Math.PI) * 0.65 : 1.0;
+    const surgeBoost = state.surgeRemainingSec > 0 ? 1 + Math.sin(Math.min(1, state.surgeRemainingSec / 4) * Math.PI) * 0.72 : 1.0;
 
-    const primary = Math.sin(along * 0.42 - ph) * ampUnits * 0.72;
-    const secondary = Math.sin(cross * 0.29 - ph * 0.78 + 0.9) * ampUnits * 0.24;
-    const swell = Math.cos(along * 0.19 - ph * 0.52 + currentDrift * 2.0) * ampUnits * 0.18;
-    const chop = Math.sin(x * 0.95 + z * 0.85 - ph * 1.75) * ampUnits * windChop;
+    // 6-octave ocean spectrum (long swell -> primary trochoid -> oblique cross-sea -> wind chop -> capillary ripples)
+    const longSwell = trochoid(along * 0.14 - ph * 0.44 + currNorm * 1.8, Math.min(2.2, steep * 0.85)) * baseAmp * 0.34;
+    const primary = trochoid(along * 0.34 - ph * 0.96, steep) * baseAmp * 0.62;
+    const obliqueA = trochoid((along * 0.78 + cross * 0.62) * 0.43 - ph * 1.18 + 1.1, Math.min(2.8, steep)) * baseAmp * 0.25;
+    const obliqueB = trochoid((along * 0.62 - cross * 0.78) * 0.52 - ph * 1.36 + 2.4, 1.9) * baseAmp * (0.14 + windNorm * 0.12);
+    const windChop = Math.sin(x * 1.05 + z * 0.92 - ph * 2.15) * baseAmp * (0.05 + windNorm * 0.19);
+    const capillary = Math.cos(x * 2.1 - z * 1.85 - ph * 3.1) * baseAmp * (0.015 + windNorm * 0.06);
 
-    return (primary + secondary + swell + chop) * surgeBoost;
+    const sea = (longSwell + primary + obliqueA + obliqueB + windChop + capillary) * surgeBoost;
+    if (state.scenario === 'TSUNAMI') {
+      const tsunami = sampleTsunamiWave(along, cross, state.scenarioElapsedSec || 0, baseAmp * 1.05);
+      return sea * 0.32 + tsunami;
+    }
+    return sea;
   }
 
   function pushAlert(severity, title, detail, componentId, cooldownMs = 6000) {
@@ -520,10 +585,15 @@
     onAlertCallback = cb;
   }
 
-  function applyScenario(scenarioId) {
+  function applyScenario(scenarioId, tsunamiAuthorized) {
+    if (scenarioId === 'TSUNAMI' && !tsunamiAuthorized && !state.tsunamiAuthorized) {
+      pushAlert('Warning', 'Tsunami simulation blocked', 'Lab Engineer ID + 6-digit MySQL OTP verification required before running Tsunami Bore.', 'ESP32', 1500);
+      return false;
+    }
     const preset = SCENARIOS[scenarioId];
-    if (!preset) return;
+    if (!preset) return false;
     state.scenario = scenarioId;
+    if (scenarioId === 'TSUNAMI') state.tsunamiAuthorized = true;
     state.env.waveHeightCm = preset.waveHeightCm;
     state.env.amplitudeCm = preset.amplitudeCm;
     state.env.frequencyHz = preset.frequencyHz;
@@ -534,7 +604,15 @@
     state.env.currentIntensity = preset.currentIntensity;
     state.scenarioElapsedSec = 0;
 
-    if (scenarioId === 'EXTREME' || scenarioId === 'STORM') {
+    if (scenarioId === 'TSUNAMI') {
+      pushAlert(
+        'High',
+        'AUTHORIZED TSUNAMI BORE SIMULATION ACTIVE',
+        'Verified Lab Engineer OTP unlocked 3-phase tsunami solitary wave wall (drawdown → bore impact → soliton train). (Simulated)',
+        'BUOY',
+        1000
+      );
+    } else if (scenarioId === 'EXTREME' || scenarioId === 'STORM') {
       pushAlert(
         'High',
         `${preset.label} simulation activated`,
@@ -551,6 +629,7 @@
         2000
       );
     }
+    return true;
   }
 
   function triggerWaveSurge() {
@@ -1163,6 +1242,7 @@
     COMPONENT_CATALOG,
     state,
     sampleWaveSurface,
+    getTsunamiPhaseLabel,
     step,
     applyScenario,
     triggerWaveSurge,

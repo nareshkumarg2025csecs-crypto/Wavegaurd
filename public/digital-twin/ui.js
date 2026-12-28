@@ -860,12 +860,74 @@
     document.querySelectorAll('.js-reset-sim').forEach((b) => b.addEventListener('click', () => { Sim.resetSimulation(); syncEnvSlidersToState(); syncHud(); }));
     document.querySelectorAll('.js-restore-normal').forEach((b) => b.addEventListener('click', () => { Sim.restoreNormalConditions(); syncEnvSlidersToState(); syncHud(); }));
 
-    // Scenario Buttons
+    // Scenario Buttons (TSUNAMI strictly requires Lab Engineer ID + 6-digit MySQL OTP!)
+    const TSUNAMI_API = `${global.location.protocol}//${global.location.hostname || 'localhost'}:8008/api/v1/tsunami`;
+    const openTsunamiModal = () => {
+      const m = $('tsunami-otp-modal');
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      setText('tsunami-otp-status', '');
+    };
+    const closeTsunamiModal = () => {
+      const m = $('tsunami-otp-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    };
+    $('btn-close-tsunami-modal')?.addEventListener('click', closeTsunamiModal);
+
+    $('btn-tsunami-send-otp')?.addEventListener('click', async () => {
+      const engId = ($('tsunami-eng-id')?.value || '').trim();
+      if (!engId) { setText('tsunami-otp-status', 'Enter an authorized Lab Engineer ID first.'); return; }
+      setText('tsunami-otp-status', 'Requesting OTP from MySQL...');
+      try {
+        const resp = await fetch(`${TSUNAMI_API}/request-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engineer_id: engId }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+        const disp = $('tsunami-otp-display');
+        if (disp) disp.classList.remove('hidden');
+        setText('tsunami-otp-code-text', data.otp_code);
+        setText('tsunami-otp-status', `OTP issued for ${data.engineer_name} (${data.engineer_id}). Valid for 10 min.`);
+      } catch (err) {
+        setText('tsunami-otp-status', `DENIED: ${err.message || err}`);
+      }
+    });
+
+    $('btn-tsunami-verify')?.addEventListener('click', async () => {
+      const engId = ($('tsunami-eng-id')?.value || '').trim();
+      const otp = ($('tsunami-otp-input')?.value || '').replace(/\D/g, '').slice(0, 6);
+      if (!engId || otp.length !== 6) {
+        setText('tsunami-otp-status', 'Enter BOTH your Lab Engineer ID and 6-digit OTP.');
+        return;
+      }
+      setText('tsunami-otp-status', 'Verifying OTP in MySQL...');
+      try {
+        const resp = await fetch(`${TSUNAMI_API}/verify-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engineer_id: engId, otp_code: otp }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok || !data.authorized) throw new Error(data.detail || `HTTP ${resp.status}`);
+        closeTsunamiModal();
+        Sim.applyScenario('TSUNAMI', true);
+        if (Scene && Scene.setViewMode) Scene.setViewMode('SHOWROOM');
+        syncEnvSlidersToState();
+        syncHud();
+      } catch (err) {
+        setText('tsunami-otp-status', `LOCKED: ${err.message || err}`);
+      }
+    });
+
     document.querySelectorAll('.scenario-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sc = btn.dataset.scenario;
         if (sc === 'CUSTOM') {
           Sim.state.scenario = 'CUSTOM';
+        } else if (sc === 'TSUNAMI' && !Sim.state.tsunamiAuthorized) {
+          openTsunamiModal();
+          return;
         } else {
           Sim.applyScenario(sc);
         }
@@ -873,6 +935,18 @@
         syncHud();
       });
     });
+
+    // Honor URL ?scenario= link from CesiumJS Ocean Map
+    try {
+      const urlSc = (new URLSearchParams(global.location.search).get('scenario') || '').toUpperCase();
+      if (urlSc === 'TSUNAMI') {
+        setTimeout(openTsunamiModal, 450);
+      } else if (urlSc && Sim.SCENARIOS[urlSc]) {
+        Sim.applyScenario(urlSc);
+        if (Scene && Scene.setViewMode) Scene.setViewMode('SHOWROOM');
+        syncEnvSlidersToState();
+      }
+    } catch (_) { /* ignore */ }
 
     // Original Left-Rail Wave Tank Sliders (synced with Custom Env!)
     $('slider-freq')?.addEventListener('input', (e) => {

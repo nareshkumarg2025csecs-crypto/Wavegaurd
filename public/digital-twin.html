@@ -449,6 +449,7 @@
           <button data-scenario="ROUGH" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-slate-300 border border-slate-700">ROUGH SEA</button>
           <button data-scenario="EXTREME" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-amber-300 border border-amber-500/40">EXTREME</button>
           <button data-scenario="STORM" class="scenario-btn px-2 py-1 rounded bg-obsidian-900 text-red-300 border border-red-500/40">STORM SURGE</button>
+          <button data-scenario="TSUNAMI" class="scenario-btn col-span-2 px-2 py-1.5 rounded bg-red-950/90 text-red-200 border border-red-400/75 font-bold tracking-wider hover:bg-red-900/90">TSUNAMI BORE (LAB ENG OTP LOCK)</button>
           <button data-scenario="CUSTOM" class="scenario-btn col-span-2 px-2 py-1 rounded bg-obsidian-900 text-cyan-300 border border-cyan-500/40">CUSTOM WAVE PARAMETERS</button>
         </div>
 
@@ -855,6 +856,37 @@
         <button id="btn-close-alerts-modal" class="text-slate-400 hover:text-white text-sm">✕</button>
       </div>
       <div id="alerts-modal-list" class="space-y-2 overflow-y-auto flex-1 pr-1"></div>
+    </div>
+  </div>
+
+  <div id="tsunami-otp-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div class="hud-panel hud-brackets w-full max-w-md rounded-2xl p-5 border-2 border-red-500/75 space-y-3 text-xs font-mono">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-display font-bold text-red-300 uppercase tracking-wider">Tsunami Simulation Authorization</h3>
+          <p class="text-[10px] text-slate-400">High-resource 3-phase solitary bore simulation • Lab Engineer OTP Required</p>
+        </div>
+        <button id="btn-close-tsunami-modal" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="rounded-lg bg-obsidian-950 border border-red-500/35 p-2.5 text-[10px] text-slate-300 leading-relaxed">
+        Step 1: Enter an authorized <strong>Lab Engineer ID</strong> (e.g. <code>WG-ENG-001</code>, <code>WG-ENG-002</code>, or your registered MySQL Account ID) and click <strong>Send OTP</strong>.<br/>
+        Step 2: Enter the issued single-use <strong>6-digit OTP</strong> to unlock the Tsunami Bore simulation and record your authorization in MySQL.
+      </div>
+      <div class="space-y-2">
+        <div class="flex gap-2">
+          <input id="tsunami-eng-id" type="text" placeholder="Lab Engineer ID (e.g. WG-ENG-001)" class="flex-1 rounded-lg bg-obsidian-950 border border-slate-700 px-2.5 py-2 text-xs text-white focus:border-red-400 focus:outline-none" />
+          <button id="btn-tsunami-send-otp" type="button" class="px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-obsidian-950 font-bold text-[10.5px]">Send OTP</button>
+        </div>
+        <div id="tsunami-otp-display" class="hidden rounded-lg bg-obsidian-950 border border-amber-400/50 p-2 text-center">
+          <div class="text-[9px] text-amber-300 uppercase">Issued Lab Engineer OTP (MySQL Single-Use)</div>
+          <div id="tsunami-otp-code-text" class="text-2xl font-bold tracking-[0.4em] text-[#00E5FF] mt-0.5">------</div>
+        </div>
+        <div class="flex gap-2">
+          <input id="tsunami-otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" class="flex-1 rounded-lg bg-obsidian-950 border border-slate-700 px-2.5 py-2 text-xs text-center tracking-[0.35em] text-[#00E5FF] focus:border-red-400 focus:outline-none" />
+          <button id="btn-tsunami-verify" type="button" class="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[10.5px]">Verify &amp; Run</button>
+        </div>
+      </div>
+      <div id="tsunami-otp-status" class="text-[10px] text-slate-300"></div>
     </div>
   </div>
 

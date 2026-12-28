@@ -2828,9 +2828,18 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             <div className="rounded-xl bg-[#040B18] border border-primary/50 p-2 text-[10px] font-mono shadow-2xl space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-primary">WAVE SIM • {wavePreset === 'live' ? 'LIVE DATA' : `SIMULATED (${WAVE_PRESETS[wavePreset].label})`}</span>
-                <button type="button" onClick={() => setWaveSimPlaying((v) => !v)} className="rounded bg-primary/20 border border-primary/45 px-1.5 py-0.5 text-[9px] font-bold text-primary">
-                  {waveSimPlaying ? 'PAUSE' : 'PLAY'}
-                </button>
+                <div className="flex items-center gap-1">
+                  <a
+                    href={`/digital-twin.html?scenario=${wavePreset === 'extreme' ? 'EXTREME' : wavePreset === 'surge' ? 'STORM' : wavePreset === 'rough' ? 'ROUGH' : wavePreset === 'moderate' ? 'MODERATE' : wavePreset === 'calm' ? 'CALM' : 'NORMAL'}`}
+                    className="rounded bg-amber-500/20 border border-amber-400/55 px-1.5 py-0.5 text-[8.5px] font-bold text-amber-200 hover:bg-amber-500/35"
+                    title="Open Gerstner 3D Ocean Buoy Digital Twin with this wave condition"
+                  >
+                    3D TWIN ↗
+                  </a>
+                  <button type="button" onClick={() => setWaveSimPlaying((v) => !v)} className="rounded bg-primary/20 border border-primary/45 px-1.5 py-0.5 text-[9px] font-bold text-primary">
+                    {waveSimPlaying ? 'PAUSE' : 'PLAY'}
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap gap-1">
                 {(['live', 'calm', 'moderate', 'rough', 'extreme', 'surge'] as const).map((k) => (
@@ -2848,6 +2857,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     {k === 'live' ? 'LIVE' : WAVE_PRESETS[k].label}
                   </button>
                 ))}
+                <a
+                  href="/digital-twin.html?scenario=TSUNAMI"
+                  className="rounded px-1.5 py-0.5 text-[9px] font-bold border border-red-400/75 bg-red-950/90 text-red-200 hover:bg-red-900 uppercase"
+                  title="Opens Tsunami Bore simulation in 3D Digital Twin (Lab Engineer OTP required)"
+                >
+                  TSUNAMI 🔒
+                </a>
               </div>
             </div>
           )}

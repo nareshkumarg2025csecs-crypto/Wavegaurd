@@ -191,6 +191,34 @@ class MySQLDatabase:
                     """
                 )
                 cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS tsunami_otps (
+                        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                        engineer_id VARCHAR(64) NOT NULL,
+                        engineer_name VARCHAR(120) NOT NULL,
+                        otp_code CHAR(6) NOT NULL,
+                        active TINYINT(1) NOT NULL DEFAULT 1,
+                        created_at VARCHAR(40) NOT NULL,
+                        expires_at VARCHAR(40) NOT NULL,
+                        INDEX idx_tsunami_otp_eng (engineer_id, active)
+                    ) ENGINE=InnoDB
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS tsunami_audit_log (
+                        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                        engineer_id VARCHAR(64) NOT NULL,
+                        engineer_name VARCHAR(120) NOT NULL,
+                        engineer_role VARCHAR(64) NOT NULL,
+                        otp_code_used CHAR(6) NOT NULL,
+                        authorized_at VARCHAR(40) NOT NULL,
+                        scenario VARCHAR(32) NOT NULL DEFAULT 'TSUNAMI',
+                        INDEX idx_tsunami_audit_ts (authorized_at)
+                    ) ENGINE=InnoDB
+                    """
+                )
+                cur.execute(
                     "INSERT IGNORE INTO devices (id, name, status) VALUES (%s, %s, %s)",
                     ("WAVEGUARD_001", "WaveGuard Prototype #1", "offline"),
                 )
@@ -697,6 +725,77 @@ class MySQLDatabase:
             "installs_revoked": installs_revoked,
             "users_deleted": users_deleted,
         }
+
+    # ------------------------------------------------------------------
+    # TSUNAMI SIMULATION LAB-ENGINEER OTP AUTHORIZATION & AUDIT LOG
+    # ------------------------------------------------------------------
+    def create_tsunami_otp(
+        self, *, engineer_id: str, engineer_name: str, otp_code: str, created_at: str, expires_at: str
+    ) -> Dict[str, Any]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE tsunami_otps SET active = 0 WHERE engineer_id = %s AND active = 1",
+                    (engineer_id,),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO tsunami_otps (engineer_id, engineer_name, otp_code, active, created_at, expires_at)
+                    VALUES (%s, %s, %s, 1, %s, %s)
+                    """,
+                    (engineer_id, engineer_name, otp_code, created_at, expires_at),
+                )
+                oid = cur.lastrowid
+                cur.execute("SELECT * FROM tsunami_otps WHERE id = %s", (oid,))
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def get_active_tsunami_otp(self, engineer_id: str, otp_code: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM tsunami_otps
+                    WHERE engineer_id = %s AND otp_code = %s AND active = 1
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (engineer_id.strip(), otp_code.strip()),
+                )
+                return cur.fetchone()
+
+    def consume_tsunami_otp(self, otp_id: int) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE tsunami_otps SET active = 0 WHERE id = %s", (otp_id,))
+            conn.commit()
+
+    def log_tsunami_authorization(
+        self, *, engineer_id: str, engineer_name: str, engineer_role: str, otp_code_used: str, scenario: str = "TSUNAMI"
+    ) -> Dict[str, Any]:
+        ts = utc_now_iso()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO tsunami_audit_log (
+                        engineer_id, engineer_name, engineer_role, otp_code_used, authorized_at, scenario
+                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (engineer_id, engineer_name, engineer_role, otp_code_used, ts, scenario),
+                )
+                lid = cur.lastrowid
+                cur.execute("SELECT * FROM tsunami_audit_log WHERE id = %s", (lid,))
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def list_tsunami_audit(self, limit: int = 25) -> List[Dict[str, Any]]:
+        limit = max(1, min(100, int(limit)))
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM tsunami_audit_log ORDER BY authorized_at DESC LIMIT %s", (limit,))
+                return list(cur.fetchall())
 
     @staticmethod
     def _row_to_public_dict(row: Dict[str, Any], stale_after_sec: int = 300) -> Dict[str, Any]:

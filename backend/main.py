@@ -15,6 +15,7 @@ from .ocean.ocean_api_router import router as ocean_router
 from .ocean.ocean_data_service import OceanDataService
 from .mobile_router import router as mobile_router
 from .reports_router import router as reports_router
+from .tsunami_router import router as tsunami_router
 from .wifi_geolocation_service import WifiGeolocationService
 
 load_dotenv()
@@ -77,6 +78,7 @@ def create_app(
     app.include_router(ocean_router)
     app.include_router(reports_router)
     app.include_router(mobile_router)
+    app.include_router(tsunami_router)
     return app
 
 

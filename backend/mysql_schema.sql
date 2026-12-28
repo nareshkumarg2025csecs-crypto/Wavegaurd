@@ -108,3 +108,25 @@ CREATE TABLE IF NOT EXISTS mobile_installs (
   revoked_at VARCHAR(40) NULL,
   INDEX idx_mobile_installs_account (account_id, status)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS tsunami_otps (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  engineer_id VARCHAR(64) NOT NULL,
+  engineer_name VARCHAR(120) NOT NULL,
+  otp_code CHAR(6) NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at VARCHAR(40) NOT NULL,
+  expires_at VARCHAR(40) NOT NULL,
+  INDEX idx_tsunami_otp_eng (engineer_id, active)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS tsunami_audit_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  engineer_id VARCHAR(64) NOT NULL,
+  engineer_name VARCHAR(120) NOT NULL,
+  engineer_role VARCHAR(64) NOT NULL,
+  otp_code_used CHAR(6) NOT NULL,
+  authorized_at VARCHAR(40) NOT NULL,
+  scenario VARCHAR(32) NOT NULL DEFAULT 'TSUNAMI',
+  INDEX idx_tsunami_audit_ts (authorized_at)
+) ENGINE=InnoDB;

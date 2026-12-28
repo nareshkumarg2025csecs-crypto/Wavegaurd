@@ -55,6 +55,9 @@
   let fishData = [];
   let bubblePoints = null;
   let bubblePositions = null;
+  let sprayPoints = null;
+  let sprayPositions = null;
+  let sprayVel = null;
   let planktonPoints = null;
   let kelpMeshes = [];
 
@@ -830,28 +833,50 @@
     sunMesh.scale.set(22, 22, 1);
     oceanEnvGroup.add(sunMesh);
 
-    // Expansive Animated Ocean Surface with Vertex Colors (foam crests + deep troughs!)
-    oceanWaterGeo = new THREE.PlaneGeometry(110, 110, 56, 56);
+    // High-resolution Gerstner/Trochoidal Animated Ocean Surface with physical color grading
+    oceanWaterGeo = new THREE.PlaneGeometry(118, 118, 84, 84);
     oceanWaterGeo.rotateX(-Math.PI / 2);
     const vertCount = oceanWaterGeo.attributes.position.count;
     const colors = new Float32Array(vertCount * 3);
     for (let i = 0; i < vertCount; i++) {
-      colors[i * 3] = 0.04;
-      colors[i * 3 + 1] = 0.38;
-      colors[i * 3 + 2] = 0.56;
+      colors[i * 3] = 0.02;
+      colors[i * 3 + 1] = 0.28;
+      colors[i * 3 + 2] = 0.44;
     }
     oceanWaterGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const oceanWaterMat = new THREE.MeshPhongMaterial({
       vertexColors: true,
-      shininess: 115,
-      specular: 0xbae6fd,
+      shininess: 145,
+      specular: 0xe0f7ff,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.84,
       side: THREE.DoubleSide,
     });
     oceanWaterMesh = new THREE.Mesh(oceanWaterGeo, oceanWaterMat);
     oceanEnvGroup.add(oceanWaterMesh);
+
+    // Dynamic breaking-crest Sea Spray / Whitecap Mist particle system (360 GPU sprites)
+    const sprayCount = 360;
+    const spGeo = new THREE.BufferGeometry();
+    sprayPositions = new Float32Array(sprayCount * 3);
+    sprayVel = new Float32Array(sprayCount);
+    for (let i = 0; i < sprayCount; i++) {
+      sprayPositions[i * 3] = (Math.random() - 0.5) * 44;
+      sprayPositions[i * 3 + 1] = -20; // hidden until crest triggers spray
+      sprayPositions[i * 3 + 2] = (Math.random() - 0.5) * 44;
+      sprayVel[i] = 0;
+    }
+    spGeo.setAttribute('position', new THREE.BufferAttribute(sprayPositions, 3));
+    const spMat = new THREE.PointsMaterial({
+      map: createGlowTexture('rgba(240,252,255,0.92)', 'rgba(186,230,253,0)'),
+      size: 0.72,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    sprayPoints = new THREE.Points(spGeo, spMat);
+    oceanEnvGroup.add(sprayPoints);
 
     // Ocean Floor Terrain far below
     const floorGeo = new THREE.PlaneGeometry(110, 110, 32, 32);
@@ -1595,18 +1620,70 @@
     } else if (oceanEnvGroup.visible) {
       const pos = oceanWaterGeo.attributes.position;
       const col = oceanWaterGeo.attributes.color;
+      const isTsunami = Sim.state.scenario === 'TSUNAMI';
+      const isStorm = Sim.state.scenario === 'STORM' || Sim.state.scenario === 'EXTREME';
+      const foamThresh = isTsunami ? 0.45 : isStorm ? 0.22 : 0.14;
+      const foamSpan = isTsunami ? 1.55 : isStorm ? 0.62 : 0.46;
+
       for (let i = 0; i < pos.count; i++) {
         const vx = pos.getX(i);
         const vz = pos.getZ(i);
         const wy = Sim.sampleWaveSurface(vx, vz);
         pos.setY(i, wy);
-        // Crest foam shading
-        const foam = Math.max(0, Math.min(1, (wy - 0.18) / 0.52));
-        col.setXYZ(i, 0.02 + foam * 0.62, 0.30 + foam * 0.52, 0.48 + foam * 0.42);
+        // Physical ocean color ramp: abyssal trough -> teal slope -> turquoise SSS -> white breaking crest foam
+        const depthNorm = Math.max(0, Math.min(1, (wy + 1.0) / 2.2));
+        const foam = Math.max(0, Math.min(1, (wy - foamThresh) / foamSpan));
+        const fPow = foam * foam;
+        const r = (isTsunami ? 0.01 : 0.015) + depthNorm * 0.05 + fPow * 0.90;
+        const g = 0.11 + depthNorm * (isTsunami ? 0.40 : 0.34) + fPow * 0.56;
+        const b = 0.23 + depthNorm * 0.36 + fPow * 0.44;
+        col.setXYZ(i, Math.min(1, r), Math.min(1, g), Math.min(1, b));
       }
       pos.needsUpdate = true;
       col.needsUpdate = true;
       oceanWaterGeo.computeVertexNormals();
+
+      // Update breaking-crest sea spray / whitecap mist particles
+      if (sprayPoints && sprayPositions && sprayVel) {
+        const windFactor = Math.max(0.15, (Sim.state.env.windIntensity || 20) / 100);
+        const activeThreshold = isTsunami ? 0.65 : isStorm ? 0.32 : 0.28;
+        const spawnBoost = isTsunami ? 1.85 : isStorm ? 1.1 : 0.55;
+        for (let i = 0; i < sprayVel.length; i++) {
+          const sx = sprayPositions[i * 3];
+          let sy = sprayPositions[i * 3 + 1];
+          const sz = sprayPositions[i * 3 + 2];
+          if (sy < -10) {
+            const wy = Sim.sampleWaveSurface(sx, sz);
+            if (wy > activeThreshold && Math.random() < windFactor * 0.28 * spawnBoost) {
+              sprayPositions[i * 3 + 1] = wy + 0.08;
+              sprayVel[i] = (0.9 + Math.random() * 1.9) * spawnBoost;
+            }
+          } else {
+            sy += sprayVel[i] * dt;
+            sprayVel[i] -= 3.2 * dt;
+            sprayPositions[i * 3] = sx + Math.sin(t + i) * dt * 0.7;
+            sprayPositions[i * 3 + 1] = sy;
+            if (sy < Sim.sampleWaveSurface(sx, sz) - 0.1 || sy > 9.5) {
+              sprayPositions[i * 3] = (Math.random() - 0.5) * 44;
+              sprayPositions[i * 3 + 1] = -20;
+              sprayPositions[i * 3 + 2] = (Math.random() - 0.5) * 44;
+              sprayVel[i] = 0;
+            }
+          }
+        }
+        sprayPoints.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // Dramatic atmosphere shift during Storm / Tsunami
+      if (scene.fog) {
+        if (isTsunami) {
+          scene.fog.color.setHex(0x162436);
+          scene.fog.density = 0.015;
+        } else if (isStorm) {
+          scene.fog.color.setHex(0x0b1f33);
+          scene.fog.density = 0.013;
+        }
+      }
 
       // Drift underwater light rays, rotate lighthouse beacon & shimmer aurora
       if (lightRaysGroup) lightRaysGroup.rotation.y = Math.sin(t * 0.18) * 0.08;
