@@ -321,7 +321,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [aisShowBoxes, setAisShowBoxes] = useState(true);
   const [aisShowLabels, setAisShowLabels] = useState(true);
   const [aisShowVectors, setAisShowVectors] = useState(true);
-  const [aisAutoRefresh, setAisAutoRefresh] = useState(true);
+  const [aisAutoRefresh, setAisAutoRefresh] = useState(false);
   const [aisRegion, setAisRegion] = useState<string>('world');
   const [aisData, setAisData] = useState<LiveAisPayload | null>(null);
   const [aisStats, setAisStats] = useState<AisStatsPayload | null>(null);
@@ -1293,17 +1293,17 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   }, [enabledLayerIds, loadState]);
 
   // ─── Global Live AIS Ships ("God's Eye View" BLUE BOX layer) ────────────────
+  // Never re-fetches upstream when flipping `Moving Only` — filters in memory in <1ms!
   const fetchLiveShips = useCallback(
-    async (regionId?: string, movingFlag?: boolean) => {
+    async (regionId?: string) => {
       const targetRegionId = regionId ?? aisRegion;
-      const moveOnly = movingFlag ?? aisMovingOnly;
       const regionDef = AIS_REGION_JUMPS.find((r) => r.id === targetRegionId);
       setAisLoading(true);
       setAisError('');
       try {
         const q = regionDef?.bbox
-          ? `bbox=${encodeURIComponent(regionDef.bbox)}&max_age=2h&moving_only=${moveOnly}&limit=1200`
-          : `mode=world&max_age=2h&moving_only=${moveOnly}&limit=1350`;
+          ? `bbox=${encodeURIComponent(regionDef.bbox)}&max_age=2h&limit=1200`
+          : `mode=world&max_age=2h&limit=1350`;
         const [vResp, sResp] = await Promise.all([
           fetch(`${OCEAN_API_BASE}/api/ocean/vessels/live?${q}`),
           fetch(`${OCEAN_API_BASE}/api/ocean/vessels/stats`).catch(() => null),
@@ -1314,7 +1314,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         liveShipsRef.current = vJson.vessels ?? [];
         if (sResp && sResp.ok) {
           const sJson = (await sResp.json()) as AisStatsPayload;
-          setAisStats(sJson);
+          if (sJson?.ok) setAisStats(sJson);
         }
       } catch (err) {
         setAisError(err instanceof Error ? err.message : 'Failed to load live AIS vessels');
@@ -1322,10 +1322,10 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         setAisLoading(false);
       }
     },
-    [aisMovingOnly, aisRegion]
+    [aisRegion]
   );
 
-  // Load ships immediately when toggled ON, and optionally auto-refresh every 60 s
+  // Load ships immediately when toggled ON, and optionally polite auto-refresh every 3 min
   useEffect(() => {
     if (!showGlobalShips) return;
     const raf = window.requestAnimationFrame(() => {
@@ -1334,7 +1334,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     if (!aisAutoRefresh) return () => window.cancelAnimationFrame(raf);
     const id = window.setInterval(() => {
       void fetchLiveShips();
-    }, 60000);
+    }, 180000);
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearInterval(id);
@@ -2147,7 +2147,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             title="Live Global Ships (Open Waters AIS — Blue Box tracking worldwide)"
           >
             <span className={cn('inline-block h-2 w-2 rounded-[1px] border', showGlobalShips ? 'border-[#021120] bg-[#021120]/25' : 'border-[#00B8FF] bg-[#00B8FF]/30')} />
-            {showGlobalShips ? `LIVE SHIPS (${aisData?.returned_count ?? '…'})` : 'GLOBAL SHIPS'}
+            {showGlobalShips ? `LIVE SHIPS (${aisMovingOnly ? (aisData?.moving_returned ?? '…') : (aisData?.returned_count ?? '…')})` : 'GLOBAL SHIPS'}
           </button>
         </div>
 
@@ -2415,9 +2415,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                 {/* Blue Box Live Telemetry Counters */}
                 <div className="grid grid-cols-3 gap-1.5 text-center">
                   <div className="rounded-lg border border-[#00A8FF]/40 bg-[#041528] py-1.5 px-1">
-                    <div className="text-[8px] text-sky-300">TRACKED</div>
+                    <div className="text-[8px] text-sky-300">{aisMovingOnly ? 'SHOWN' : 'TRACKED'}</div>
                     <div className="text-xs font-bold text-white tabular-nums">
-                      {aisLoading ? '…' : aisData?.returned_count ?? 0}
+                      {aisLoading ? '…' : aisMovingOnly ? (aisData?.moving_returned ?? 0) : (aisData?.returned_count ?? 0)}
                     </div>
                   </div>
                   <div className="rounded-lg border border-[#00E5FF]/50 bg-[#041B2E] py-1.5 px-1">
@@ -2434,19 +2434,21 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   </div>
                 </div>
 
-                {aisStats?.events_per_second != null && (
-                  <div className="flex items-center justify-between text-[8.5px] text-sky-200 px-1">
-                    <span>Feed: <strong className="text-[#00E5FF]">{aisStats.events_per_second} msg/s</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => void fetchLiveShips()}
-                      disabled={aisLoading || !showGlobalShips}
-                      className="rounded border border-[#00A8FF]/50 bg-[#06203E] px-1.5 py-0.5 text-[8.5px] font-bold text-[#7DF3FF] hover:bg-[#00A8FF]/20 disabled:opacity-45"
-                    >
-                      {aisLoading ? 'SYNC…' : 'REFRESH'}
-                    </button>
-                  </div>
-                )}
+                <div className="flex items-center justify-between text-[8.5px] text-sky-200 px-1 gap-2">
+                  <span className="truncate">
+                    {aisStats?.events_per_second != null
+                      ? <>Feed: <strong className="text-[#00E5FF]">{aisStats.events_per_second} msg/s</strong></>
+                      : <span className="text-teal-300">{aisData?.source || 'Digitraffic + Open Waters AIS'}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void fetchLiveShips()}
+                    disabled={aisLoading || !showGlobalShips}
+                    className="rounded border border-[#00A8FF]/50 bg-[#06203E] px-1.5 py-0.5 text-[8.5px] font-bold text-[#7DF3FF] hover:bg-[#00A8FF]/20 disabled:opacity-45 shrink-0"
+                  >
+                    {aisLoading ? 'SYNC…' : 'REFRESH'}
+                  </button>
+                </div>
 
                 {aisError && (
                   <div className="rounded-lg border border-danger/50 bg-danger-light px-2 py-1 text-[9px] text-danger">
@@ -2474,7 +2476,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     <input type="checkbox" checked={aisShowVectors} onChange={(e) => setAisShowVectors(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
                   </label>
                   <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
-                    <span>Auto-Refresh (60s)</span>
+                    <span>Auto-Refresh (3 min)</span>
                     <input type="checkbox" checked={aisAutoRefresh} onChange={(e) => setAisAutoRefresh(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
                   </label>
                   <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-emerald-300 border-t border-slate-800 pt-1.5 mt-1">
@@ -2523,8 +2525,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   </div>
                 </div>
 
-                <p className="text-[8.5px] text-slate-400 leading-snug border-t border-slate-800 pt-1.5">
-                  Real coastal AIS receivers worldwide (Open Waters AIS — free, live). Click any <strong className="text-[#7DF3FF]">blue box</strong> to inspect MMSI, speed, heading &amp; wake track. Gaps show empty ocean — zero fake ships.
+                <p className="text-[8.5px] text-slate-300 leading-snug border-t border-slate-800 pt-1.5">
+                  {aisData?.note || 'Real coastal AIS receivers (Open Waters AIS + Digitraffic Finland). Zero fake ships.'}
                 </p>
               </div>
             </div>
@@ -2772,7 +2774,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         <span><strong className="text-teal-300">ERR</strong> ±{accuracyM.toFixed(1)} m</span>
         <span><strong className="text-sky-300">LAYERS</strong> {enabledLayerIds.length}</span>
         {showGlobalShips && (
-          <span><strong className="text-[#00B8FF]">▣ SHIPS</strong> {aisData?.returned_count ?? 0}</span>
+          <span><strong className="text-[#00B8FF]">▣ SHIPS</strong> {aisMovingOnly ? (aisData?.moving_returned ?? 0) : (aisData?.returned_count ?? 0)}</span>
         )}
         <span className="text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
