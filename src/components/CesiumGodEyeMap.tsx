@@ -436,7 +436,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, []);
 
-  // Pure native Cesium zoomIn/zoomOut — NEVER rewrites lat/lng/heading/pitch, NEVER sticks!
+  // Pure native Cesium zoomIn/zoomOut below 300km; strictly nadir-centered toward Earth (0,0,0) above 300km
   const applyZoomAltitude = useCallback(
     (sliderVal: number) => {
       setZoomSlider(sliderVal);
@@ -446,9 +446,25 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       if (!viewer || viewer.isDestroyed() || !Cesium) return;
       releaseCamera();
 
-      const curH = viewer.camera.positionCartographic?.height;
-      if (!Number.isFinite(curH)) return;
+      const carto = viewer.camera.positionCartographic;
+      if (!carto || !Number.isFinite(carto.height)) return;
+      const curH = carto.height;
       const desiredH = sliderToAlt(sliderVal);
+      const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+
+      if (!is2D && desiredH > 300000) {
+        // High / orbital zoom: keep camera aimed straight into Earth's center (0,0,0) so globe stays FIXED CENTER
+        viewer.camera.setView({
+          destination: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, desiredH),
+          orientation: {
+            heading: Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0,
+            pitch: Cesium.Math.toRadians(-90),
+            roll: 0,
+          },
+        });
+        return;
+      }
+
       const diff = curH - desiredH;
       if (Math.abs(diff) < 1) return;
 
@@ -534,13 +550,16 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         viewer.scene.globe.enableLighting = false;
         viewer.scene.globe.showGroundAtmosphere = true;
 
-        // Configure intuitive multi-finger / trackpad gestures
+        // Configure intuitive multi-finger / trackpad gestures + keep Earth centered
         const ctrl = viewer.scene.screenSpaceCameraController;
         ctrl.minimumZoomDistance = MIN_ALT_M;
         ctrl.maximumZoomDistance = MAX_ALT_M;
         ctrl.enableZoom = true;
         ctrl.enableRotate = true;
         ctrl.enableTilt = true;
+        ctrl.enableLook = false; // prevents free-looking off Earth into empty black space
+        ctrl.enableCollisionDetection = true;
+        ctrl.enableTranslate = false; // in 3D, dragging spins the globe in-place at dead center
         // 2-finger pinch + trackpad 2-finger scroll zooms smoothly in/out
         ctrl.zoomEventTypes = [Cesium.CameraEventType.WHEEL, Cesium.CameraEventType.PINCH];
         // Right-drag / middle-drag / Ctrl-drag tilts 3D view cleanly
@@ -672,13 +691,35 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         viewer.scene.renderError.addEventListener(onRenderError);
 
         let lastHudUpdate = 0;
+        let recentering = false;
         const updateHud = () => {
-          if (!viewerRef.current || viewerRef.current.isDestroyed()) return;
+          if (recentering || !viewerRef.current || viewerRef.current.isDestroyed()) return;
+          const carto = viewer.camera.positionCartographic;
+          if (!carto || !Number.isFinite(carto.height)) return;
+
+          // Keep the Earth fixed DEAD-CENTER at orbital altitude (> 300 km)
+          const is2D = viewModeRef.current === '2d' || viewer.scene.mode === Cesium.SceneMode.SCENE2D;
+          ctrl.enableTranslate = is2D;
+          ctrl.enableTilt = !is2D && carto.height < 250000;
+          if (!is2D && carto.height > 300000 && viewer.camera.pitch > Cesium.Math.toRadians(-88.5)) {
+            recentering = true;
+            try {
+              viewer.camera.setView({
+                destination: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, carto.height),
+                orientation: {
+                  heading: Number.isFinite(viewer.camera.heading) ? viewer.camera.heading : 0,
+                  pitch: Cesium.Math.toRadians(-90),
+                  roll: 0,
+                },
+              });
+            } finally {
+              recentering = false;
+            }
+          }
+
           const now = performance.now();
           if (now - lastHudUpdate < 100) return;
           lastHudUpdate = now;
-          const carto = viewer.camera.positionCartographic;
-          if (!carto || !Number.isFinite(carto.height)) return;
           setCamHud({
             alt: carto.height,
             lat: Cesium.Math.toDegrees(carto.latitude),
