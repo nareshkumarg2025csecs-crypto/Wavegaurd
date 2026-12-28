@@ -49,11 +49,11 @@ export interface WaterModeParams {
 }
 
 // Subtle translucent tints matched to each base imagery provider's natural ocean color
-// so the globe's own ocean hues & coastal bathymetry show right through without harsh seams.
+// so the globe's own ocean hues & GEBCO seafloor bathymetry show right through without seams.
 export const WATER_COLOR_RGBA: Record<WaterLayerTheme, [number, number, number, number]> = {
-  satellite: [0.03, 0.15, 0.25, 0.18], // Esri World Imagery deep navy-teal ocean
-  dark: [0.03, 0.06, 0.11, 0.20], // CARTO Dark Matter abyssal slate
-  streets: [0.44, 0.66, 0.80, 0.18], // OpenStreetMap cartographic water blue
+  satellite: [0.03, 0.15, 0.25, 0.16], // Esri World Imagery deep navy-teal ocean
+  dark: [0.03, 0.06, 0.11, 0.18], // CARTO Dark Matter abyssal slate
+  streets: [0.44, 0.66, 0.80, 0.16], // OpenStreetMap cartographic water blue
 };
 
 // Wide, physically distinct sea-state profiles driving the ENTIRE global ocean surface.
@@ -233,10 +233,32 @@ export function createCesiumWaterPrimitive(
   });
 }
 
+let cachedRadialMaskUrl: string | null = null;
+function getSoftRadialWaterMask(): string {
+  if (cachedRadialMaskUrl) return cachedRadialMaskUrl;
+  if (typeof document === 'undefined') return '';
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.49);
+    g.addColorStop(0.0, 'rgb(255,255,255)');
+    g.addColorStop(0.55, 'rgb(215,215,215)');
+    g.addColorStop(0.82, 'rgb(75,75,75)');
+    g.addColorStop(1.0, 'rgb(0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  cachedRadialMaskUrl = c.toDataURL('image/png');
+  return cachedRadialMaskUrl;
+}
+
 /**
- * Local animated Cesium Water surface patch for narrow fjords/lakes/dams (e.g. Lituya Bay,
- * Tracy Arm, Spirit Lake, Vajont Dam, Taan Fiord, Ambon, Storfjorden) where the 1:10m global
- * land mask clips water below ~9.7 km resolution. Uses the exact same built-in `Water` shader.
+ * Local radial-feathered animated Cesium Water surface patch for narrow fjords/lakes/dams
+ * where the 1:10m global land mask clips water below ~9.7 km resolution. Uses a soft radial
+ * `specularMap` gradient so ZERO rectangular box edges ever appear on the map.
  */
 export function createLocalTsunamiWaterPrimitive(
   Cesium: any,
@@ -258,11 +280,12 @@ export function createLocalTsunamiWaterPrimitive(
 
   const geometry = new Cesium.RectangleGeometry({
     rectangle: rect,
-    height: 3.5,
+    height: 2.5,
     vertexFormat: Cesium.EllipsoidSurfaceAppearance.VERTEX_FORMAT,
   });
 
   const [r, g, b, a] = opts.rgba;
+  const radialMask = getSoftRadialWaterMask();
   const appearance = new Cesium.EllipsoidSurfaceAppearance({
     aboveGround: true,
     translucent: true,
@@ -270,14 +293,15 @@ export function createLocalTsunamiWaterPrimitive(
       fabric: {
         type: 'Water',
         uniforms: {
-          baseWaterColor: new Cesium.Color(r, g, b, Math.min(0.62, a + 0.14)),
+          baseWaterColor: new Cesium.Color(r, g, b, Math.min(0.46, a * 0.92)),
           blendColor: new Cesium.Color(0.0, 0.0, 0.0, 0.0),
+          ...(radialMask ? { specularMap: radialMask } : {}),
           normalMap: Cesium.buildModuleUrl('Assets/Textures/waterNormals.jpg'),
-          frequency: Math.max(40, Math.round(160 / Math.max(0.8, opts.simScale * 0.7))),
+          frequency: Math.max(55, Math.round(190 / Math.max(0.8, opts.simScale * 0.7))),
           animationSpeed: Number(Math.min(0.085, 0.032 * opts.speedFactor * Math.max(1.0, opts.simScale * 0.85)).toFixed(4)),
-          amplitude: Number(Math.min(28.0, 11.0 * opts.simScale).toFixed(2)),
-          specularIntensity: 0.96,
-          fadeFactor: 0.12,
+          amplitude: Number(Math.min(26.0, 10.5 * opts.simScale).toFixed(2)),
+          specularIntensity: 0.92,
+          fadeFactor: 0.14,
         },
       },
     }),

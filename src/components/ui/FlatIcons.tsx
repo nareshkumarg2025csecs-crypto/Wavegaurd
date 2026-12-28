@@ -540,3 +540,77 @@ export const Loader2: FlatIconComponent = (p) => (
     <path d="M16 4.5A11.5 11.5 0 0 1 27.5 16" stroke="#00E5FF" strokeWidth="3.8" strokeLinecap="round" />
   </svg>
 );
+
+// ─── Vibrant Ocean Toolbar Multi-Tone Flat Icons ──────────────────────────────
+export const FlatSatIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <rect x="3" y="10" width="8.5" height="6.5" rx="1.6" transform="rotate(-35 3 10)" fill="#38BDF8" />
+    <rect x="20" y="19" width="8.5" height="6.5" rx="1.6" transform="rotate(-35 20 19)" fill="#0EA5E9" />
+    <rect x="11.5" y="11" width="9" height="10" rx="2.5" transform="rotate(-35 11.5 11)" fill="#E0F2FE" />
+    <circle cx="16" cy="16" r="2.1" fill="#0284C7" />
+    <path d="M21 6.5A6.5 6.5 0 0 1 26.5 12" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" />
+    <path d="M20.5 10A3.5 3.5 0 0 1 23.5 13" stroke="#2DD4BF" strokeWidth="2.4" strokeLinecap="round" />
+  </svg>
+);
+
+export const FlatMoonIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <path d="M21.8 19.6A9.8 9.8 0 0 1 12.4 10.2C12.4 8.3 12.9 6.5 13.8 5A10.6 10.6 0 1 0 27 18.2C25.5 19.1 23.7 19.6 21.8 19.6Z" fill="#818CF8" />
+    <circle cx="22.5" cy="9.5" r="1.8" fill="#00E5FF" />
+    <circle cx="26" cy="13.5" r="1.1" fill="#E0F2FE" />
+  </svg>
+);
+
+export const FlatMapGridIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <path d="M3.5 8.5L11.5 5.5V23.5L3.5 26.5V8.5Z" fill="#2DD4BF" />
+    <path d="M11.5 5.5L20.5 8.5V26.5L11.5 23.5V5.5Z" fill="#0EA5E9" />
+    <path d="M20.5 8.5L28.5 5.5V23.5L20.5 26.5V8.5Z" fill="#38BDF8" />
+    <circle cx="16" cy="15" r="2.7" fill="#FFFFFF" />
+    <circle cx="16" cy="15" r="1.3" fill="#0284C7" />
+  </svg>
+);
+
+export const FlatDepthIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <rect x="3" y="5" width="26" height="5" rx="2.5" fill="#7DD3FC" />
+    <rect x="3" y="12" width="26" height="5" rx="2.5" fill="#0EA5E9" />
+    <rect x="3" y="19" width="26" height="5" rx="2.5" fill="#1D4ED8" />
+    <path d="M16 9V27" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
+    <path d="M11.5 22.8L16 27.6L20.5 22.8" stroke="#00E5FF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FlatWaveModesIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <path d="M3 12C6.5 7.5 10.5 7.5 14 12C17.5 16.5 21.5 16.5 25 12L29 10" stroke="#7DD3FC" strokeWidth="3.2" strokeLinecap="round" />
+    <path d="M3 18.5C6.5 14 10.5 14 14 18.5C17.5 23 21.5 23 25 18.5L29 16.5" stroke="#00E5FF" strokeWidth="3.2" strokeLinecap="round" />
+    <path d="M3 25C6.5 20.5 10.5 20.5 14 25C17.5 28.5 21.5 28.5 25 25L29 23.5" stroke="#0284C7" strokeWidth="3" strokeLinecap="round" />
+  </svg>
+);
+
+export const FlatTsunamiIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <path d="M4 25C8 22 10 15 16 11C21 7.6 25.5 9.2 26.8 12.6C24.2 12 22.2 13 21.6 15.2C21 17.5 23.4 20.2 28 21.2V26H4V25Z" fill="#F43F5E" />
+    <path d="M12.5 12.8C16.2 9.4 21.5 8.5 25.5 11.4" stroke="#FFE4E6" strokeWidth="2.8" strokeLinecap="round" />
+    <path d="M4 27H28" stroke="#38BDF8" strokeWidth="2.6" strokeLinecap="round" />
+  </svg>
+);
+
+export const FlatAnchorIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <circle cx="16" cy="7.5" r="3.2" stroke="#FBBF24" strokeWidth="2.8" />
+    <path d="M16 11V26.5M11 14H21" stroke="#F59E0B" strokeWidth="3.2" strokeLinecap="round" />
+    <path d="M7.5 18.5C7.5 24 11.5 27 16 27C20.5 27 24.5 24 24.5 18.5" stroke="#FCD34D" strokeWidth="3.2" strokeLinecap="round" />
+    <path d="M5.5 19.5L8 16.2L10.5 19.5M21.5 19.5L24 16.2L26.5 19.5" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FlatShipIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <path d="M6 19L16 15L26 19L23.5 25H8.5L6 19Z" fill="#00B8FF" />
+    <rect x="11" y="10.5" width="10" height="5.5" rx="1.2" fill="#E0F2FE" />
+    <rect x="14.5" y="6.5" width="3" height="4.5" rx="0.8" fill="#38BDF8" />
+    <path d="M4 27.5C7.5 25.5 10.5 25.5 13 27.5C15.5 25.5 18.5 25.5 21 27.5C23.5 25.5 26 25.5 28 27" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" />
+  </svg>
+);

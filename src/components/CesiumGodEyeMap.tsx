@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Compass,
+  FlatAnchorIcon,
+  FlatDepthIcon,
+  FlatMapGridIcon,
+  FlatMoonIcon,
+  FlatSatIcon,
+  FlatShipIcon,
+  FlatTsunamiIcon,
+  FlatWaveModesIcon,
   Globe,
-  Layers,
   Loader2,
   MapPin,
   Maximize2,
@@ -52,14 +59,15 @@ import {
   MEGATSUNAMIS,
   type MegatsunamiEvent,
 } from './megatsunamisCatalog';
-import {
-  HOLOGRAM_ANIM_DURATION_S,
-  HOLOGRAM_SCATTER_RADIUS,
-  HOLOGRAM_VERTICAL_OFFSET,
-  loadHologramBuildingsTileset,
-  setHologramShaderState,
-} from './CesiumHologramBuildings';
 import { cn } from '../lib/utils';
+
+const OCEAN_DEPTH_LAYERS = [
+  { id: 'gebco_relief', label: 'GEBCO Relief' },
+  { id: 'gebco_color', label: 'Depth Color' },
+  { id: 'esri_ocean_base', label: 'Esri Bathymetry' },
+  { id: 'esri_ocean_labels', label: 'Trench Labels' },
+  { id: 'gebco_sub_ice', label: 'Sub-Ice Floor' },
+] as const;
 
 const CESIUM_VERSION = '1.124';
 const CESIUM_BASE_URL = `https://cesium.com/downloads/cesiumjs/releases/${CESIUM_VERSION}/Build/Cesium/`;
@@ -271,17 +279,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const liveShipsRef = useRef<LiveAisVessel[]>([]);
   const marineDsRef = useRef<any>(null);
   const portsDsRef = useRef<any>(null);
-  const waveSimDsRef = useRef<any>(null);
   const megatsunamiDsRef = useRef<any>(null);
   const localTsunamiWaterRef = useRef<any>(null);
   const waterPrimitiveRef = useRef<any>(null);
-  const hologramTilesetRef = useRef<any>(null);
-  const hologramShaderRef = useRef<any>(null);
-  const hologramPreUpdateRef = useRef<(() => void) | null>(null);
-  const hologramProgressRef = useRef<number>(0);
-  const hologramAnimStartRef = useRef<number>(0);
-  const hologramAnimatingRef = useRef<boolean>(false);
-  const hologramTokenRef = useRef<string>('');
   const orbitActiveRef = useRef(false);
   const orbitListenerRef = useRef<(() => void) | null>(null);
   const lastCoordKeyRef = useRef<string>('');
@@ -319,23 +319,15 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [vesselTrackPts, setVesselTrackPts] = useState<AisTrackPoint[]>([]);
   const [vesselTrackLoading, setVesselTrackLoading] = useState(false);
   const [showOceanModes, setShowOceanModes] = useState(defaultShowWaveSim);
-  const [showBuoySim, setShowBuoySim] = useState(false);
+  const [showDepthPanel, setShowDepthPanel] = useState(false);
+  const [activeDepthLayerId, setActiveDepthLayerId] = useState<string>('gebco_relief');
   const [showGlobalWater, setShowGlobalWater] = useState(true);
   const [waterIntensity, setWaterIntensity] = useState(1.25);
   const [oceanMode, setOceanMode] = useState<WaveSimPreset>('live');
   const [oceanPlaying, setOceanPlaying] = useState(true);
   const [oceanCycleActive, setOceanCycleActive] = useState(false);
-  const [buoyPreset, setBuoyPreset] = useState<WaveSimPreset>('live');
-  const [buoyPlaying, setBuoyPlaying] = useState(true);
   const [showTsunamis, setShowTsunamis] = useState(false);
   const [selectedTsunamiId, setSelectedTsunamiId] = useState<string>(MEGATSUNAMIS[0].id);
-  const [showHologram, setShowHologram] = useState(false);
-  const [hologramStatus, setHologramStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [hologramProviderLabel, setHologramProviderLabel] = useState<string>('');
-  const [hologramError, setHologramError] = useState<string>('');
-  const [hologramProgress, setHologramProgress] = useState<number>(0);
-  const [hologramTokenInput, setHologramTokenInput] = useState<string>('');
-  const [hologramRetrySeq, setHologramRetrySeq] = useState<number>(0);
   const [selectedPort, setSelectedPort] = useState<MaritimePort | null>(
     defaultShowPorts ? MARITIME_PORTS[0] : null
   );
@@ -1773,7 +1765,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   }, [focusPortRequest, loadState, selectPort]);
 
   useEffect(() => {
-    if (!showPorts && !showBuoySim && !showOceanModes) return;
+    if (!showPorts && !showOceanModes) return;
     const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
     const lon = selectedPort?.lon ?? targetLng ?? 80.2966;
     let aborted = false;
@@ -1786,7 +1778,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     return () => {
       aborted = true;
     };
-  }, [selectedPort, showBuoySim, showOceanModes, showPorts, targetLat, targetLng]);
+  }, [selectedPort, showOceanModes, showPorts, targetLat, targetLng]);
 
   // Global animated Cesium Water material primitive (worldwide ocean ripples masked to 1:10m coastlines)
   useEffect(() => {
@@ -1863,66 +1855,61 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     const rad = Cesium.Math.toRadians(ev.headingDeg);
     const dirX = Math.sin(rad);
     const dirY = Math.cos(rad);
-    const perpX = -dirY;
-    const perpY = dirX;
     const ds = new Cesium.CustomDataSource('waveguard-megatsunamis');
     const t0 = performance.now();
 
-    // Scale corridor & wall height to fit each fjord / lake / dam / bay cleanly
-    const corridorDeg = ev.id === 'vajont_1963' ? 0.045 : ev.id === 'st_helens_1980' ? 0.07 : ev.id === 'ambon_1674' ? 0.24 : 0.14;
-    const halfWidthDeg = ev.id === 'vajont_1963' ? 0.025 : ev.id === 'st_helens_1980' ? 0.04 : ev.id === 'ambon_1674' ? 0.16 : 0.085;
-    const wallPeakM = Math.max(400, ev.runUpM * 4.5);
+    // Clean radial-feathered expanding hydrodynamic wave rings (zero straight lines cutting across mountains!)
+    const originLon = ev.lon - dirX * (ev.id === 'ambon_1674' ? 0.08 : ev.id === 'vajont_1963' ? 0.012 : 0.032);
+    const originLat = ev.lat - dirY * (ev.id === 'ambon_1674' ? 0.08 : ev.id === 'vajont_1963' ? 0.012 : 0.032);
+    const maxRadiusM = ev.id === 'ambon_1674' ? 18000 : ev.id === 'vajont_1963' ? 2400 : ev.id === 'st_helens_1980' ? 4200 : 7200;
 
-    // 7 animated advancing tsunami crest walls (leading wall tallest + trailing soliton train)
-    for (let i = 0; i < 7; i++) {
-      const baseFrac = i / 7;
+    for (let i = 0; i < 4; i++) {
+      const phaseOffset = i / 4;
       const isLead = i === 0;
       ds.entities.add({
-        polyline: {
-          positions: new Cesium.CallbackProperty(() => {
+        position: Cesium.Cartesian3.fromDegrees(originLon, originLat, 18),
+        ellipse: {
+          semiMinorAxis: new Cesium.CallbackProperty(() => {
             const elapsedS = (performance.now() - t0) / 1000;
-            const frac = (baseFrac + elapsedS * 0.14 * ev.speedFactor) % 1;
-            const along = (frac - 0.5) * corridorDeg;
-            const cLon = ev.lon + dirX * along;
-            const cLat = ev.lat + dirY * along;
-            const env = Math.sin(frac * Math.PI);
-            const hPeak = 80 + env * wallPeakM * (isLead ? 1.0 : Math.max(0.32, 0.85 - i * 0.09));
-            return Cesium.Cartesian3.fromDegreesArrayHeights([
-              cLon - perpX * halfWidthDeg, cLat - perpY * halfWidthDeg, hPeak * 0.45,
-              cLon - perpX * (halfWidthDeg * 0.45), cLat - perpY * (halfWidthDeg * 0.45), hPeak * 0.88,
-              cLon, cLat, hPeak,
-              cLon + perpX * (halfWidthDeg * 0.45), cLat + perpY * (halfWidthDeg * 0.45), hPeak * 0.88,
-              cLon + perpX * halfWidthDeg, cLat + perpY * halfWidthDeg, hPeak * 0.45,
-            ]);
+            const p = (phaseOffset + elapsedS * 0.22 * ev.speedFactor) % 1;
+            return Math.max(120, p * maxRadiusM);
           }, false),
-          width: isLead ? 7 : 3.5,
-          material: new Cesium.PolylineGlowMaterialProperty({
-            glowPower: isLead ? 0.65 : 0.35,
-            color: (isLead ? crestCol : accent).withAlpha(isLead ? 0.96 : 0.68),
-          }),
+          semiMajorAxis: new Cesium.CallbackProperty(() => {
+            const elapsedS = (performance.now() - t0) / 1000;
+            const p = (phaseOffset + elapsedS * 0.22 * ev.speedFactor) % 1;
+            return Math.max(120, p * maxRadiusM * 1.18);
+          }, false),
+          rotation: Cesium.Math.toRadians(90 - ev.headingDeg),
+          material: new Cesium.ColorMaterialProperty(
+            new Cesium.CallbackProperty(() => {
+              const elapsedS = (performance.now() - t0) / 1000;
+              const p = (phaseOffset + elapsedS * 0.22 * ev.speedFactor) % 1;
+              const fade = Math.sin(p * Math.PI);
+              return (isLead ? crestCol : accent).withAlpha(fade * (isLead ? 0.20 : 0.11));
+            }, false)
+          ),
+          outline: true,
+          outlineColor: new Cesium.CallbackProperty(() => {
+            const elapsedS = (performance.now() - t0) / 1000;
+            const p = (phaseOffset + elapsedS * 0.22 * ev.speedFactor) % 1;
+            const fade = Math.sin(p * Math.PI);
+            return (isLead ? crestCol : accent).withAlpha(fade * (isLead ? 0.92 : 0.58));
+          }, false),
+          outlineWidth: isLead ? 2.5 : 1.5,
+          height: 16 + i * 2,
         },
       });
     }
 
-    // Impact / landslide origin shock ring + event callout marker
-    const originLon = ev.lon - dirX * (corridorDeg * 0.42);
-    const originLat = ev.lat - dirY * (corridorDeg * 0.42);
+    // Event marker & historical callout
     ds.entities.add({
       position: Cesium.Cartesian3.fromDegrees(originLon, originLat, 60),
-      ellipse: {
-        semiMinorAxis: new Cesium.CallbackProperty(() => {
-          const p = ((performance.now() - t0) / 2600) % 1;
-          return 400 + p * (ev.id === 'ambon_1674' ? 14000 : 4200);
-        }, false),
-        semiMajorAxis: new Cesium.CallbackProperty(() => {
-          const p = ((performance.now() - t0) / 2600) % 1;
-          return 400 + p * (ev.id === 'ambon_1674' ? 14000 : 4200);
-        }, false),
-        material: accent.withAlpha(0.14),
-        outline: true,
-        outlineColor: crestCol.withAlpha(0.85),
-        outlineWidth: 2,
-        height: 45,
+      point: {
+        pixelSize: 10,
+        color: crestCol,
+        outlineColor: accent,
+        outlineWidth: 3,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
       label: {
         text: `#${ev.rank} ${ev.name.toUpperCase()} (${ev.year})\n${ev.runUpLabel} • SIMULATED`,
@@ -1991,113 +1978,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     return () => window.clearInterval(timer);
   }, [oceanCycleActive, showOceanModes]);
 
-  // Real-world 3D Hologram Buildings (GPU CustomShader particle morphing, ON/OFF toggle)
-  useEffect(() => {
-    const viewer = viewerRef.current;
-    const Cesium = cesiumRef.current;
-    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
-
-    const detachPreUpdate = () => {
-      if (hologramPreUpdateRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
-        viewerRef.current.scene.preUpdate.removeEventListener(hologramPreUpdateRef.current);
-      }
-      hologramPreUpdateRef.current = null;
-    };
-
-    if (!showHologram) {
-      hologramAnimatingRef.current = false;
-      detachPreUpdate();
-      if (hologramTilesetRef.current) {
-        hologramTilesetRef.current.show = false;
-      }
-      return;
-    }
-
-    let cancelled = false;
-    const startLoop = () => {
-      detachPreUpdate();
-      hologramProgressRef.current = 0;
-      hologramAnimStartRef.current = performance.now();
-      hologramAnimatingRef.current = true;
-      setHologramProgress(0);
-
-      let lastUiPush = 0;
-      const tick = () => {
-        if (!hologramShaderRef.current) return;
-        const now = performance.now();
-        const elapsedS = (now - hologramAnimStartRef.current) / 1000;
-        if (hologramAnimatingRef.current) {
-          const p = Math.max(0, Math.min(1, elapsedS / HOLOGRAM_ANIM_DURATION_S));
-          hologramProgressRef.current = p;
-          if (now - lastUiPush > 60 || p >= 1) {
-            lastUiPush = now;
-            setHologramProgress(p);
-          }
-          if (p >= 1) {
-            hologramAnimatingRef.current = false;
-          }
-        }
-        setHologramShaderState(hologramShaderRef.current, hologramProgressRef.current, elapsedS);
-      };
-      viewer.scene.preUpdate.addEventListener(tick);
-      hologramPreUpdateRef.current = tick;
-    };
-
-    // Reuse cached tileset if already loaded
-    if (hologramTilesetRef.current && hologramShaderRef.current) {
-      hologramTilesetRef.current.show = true;
-      setHologramStatus('ready');
-      setHologramError('');
-      startLoop();
-      return () => {
-        cancelled = true;
-        detachPreUpdate();
-      };
-    }
-
-    setHologramStatus('loading');
-    setHologramError('');
-    loadHologramBuildingsTileset(Cesium, {
-      ionTokenOverride: hologramTokenRef.current || undefined,
-      initialProgress: 0.0,
-    })
-      .then(({ tileset, shader, label }) => {
-        if (cancelled || !viewerRef.current || viewerRef.current.isDestroyed()) return;
-        viewerRef.current.scene.primitives.add(tileset);
-        hologramTilesetRef.current = tileset;
-        hologramShaderRef.current = shader;
-        setHologramProviderLabel(label);
-        setHologramStatus('ready');
-        startLoop();
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setHologramStatus('error');
-        const msg = err?.message || String(err);
-        setHologramError(
-          msg.includes('401') || msg.toLowerCase().includes('token') || msg.toLowerCase().includes('authorized')
-            ? 'Cesium Ion token required for OSM 3D Buildings. Add VITE_CESIUM_ION_TOKEN in .env (free at ion.cesium.com/tokens) or paste below.'
-            : `Could not load 3D buildings: ${msg}`
-        );
-      });
-
-    return () => {
-      cancelled = true;
-      detachPreUpdate();
-    };
-  }, [hologramRetrySeq, loadState, showHologram]);
-
-  // Clean up hologram tileset on unmount
-  useEffect(() => {
-    return () => {
-      if (hologramTilesetRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
-        viewerRef.current.scene.primitives.remove(hologramTilesetRef.current);
-      }
-      hologramTilesetRef.current = null;
-      hologramShaderRef.current = null;
-    };
-  }, []);
-
   // 15 real maritime & WAVEGUARD test ports
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -2146,105 +2026,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     viewer.dataSources.add(ds);
     portsDsRef.current = ds;
   }, [activePortIds, loadState, selectedPort, showPorts]);
-
-  // Separate WAVEGUARD Buoy data simulation overlay (crest lines, pulsing buoy ring & callout)
-  useEffect(() => {
-    const viewer = viewerRef.current;
-    const Cesium = cesiumRef.current;
-    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
-    if (waveSimDsRef.current) {
-      viewer.dataSources.remove(waveSimDsRef.current, true);
-      waveSimDsRef.current = null;
-    }
-    if (!showBuoySim) return;
-
-    const centerLat = selectedPort?.lat ?? targetLat ?? 13.0844;
-    const centerLon = (selectedPort?.lon ?? targetLng ?? 80.2966) + 0.14;
-    const hs = buoyPreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.6 : WAVE_PRESETS[buoyPreset].hs;
-    const tp = buoyPreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[buoyPreset].tp;
-    const dirDeg = buoyPreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[buoyPreset].dir;
-
-    const waveCol = Cesium.Color.fromCssColorString(waveHeightColor(hs));
-    const rad = Cesium.Math.toRadians(dirDeg);
-    const dirX = Math.sin(rad);
-    const dirY = Math.cos(rad);
-    const perpX = -dirY;
-    const perpY = dirX;
-    const t0 = performance.now();
-    let pausedPhase = 0;
-    let pausedElapsedS = 0;
-
-    const ds = new Cesium.CustomDataSource('waveguard-wave-sim');
-    for (let i = 0; i < 9; i++) {
-      const baseFrac = i / 9;
-      ds.entities.add({
-        polyline: {
-          positions: new Cesium.CallbackProperty(() => {
-            if (buoyPlaying) {
-              const s = (performance.now() - t0) / 1000;
-              pausedElapsedS = s;
-              pausedPhase = s / Math.max(2.5, tp * 0.55);
-            }
-            const frac = (baseFrac + pausedPhase) % 1;
-            const along = (frac - 0.5) * 0.34;
-            const cLon = centerLon + dirX * along;
-            const cLat = centerLat + dirY * along;
-            const h = 40 + Math.sin(frac * Math.PI) * hs * 160;
-            return Cesium.Cartesian3.fromDegreesArrayHeights([
-              cLon - perpX * 0.24,
-              cLat - perpY * 0.24,
-              h,
-              cLon,
-              cLat,
-              h * 1.25,
-              cLon + perpX * 0.24,
-              cLat + perpY * 0.24,
-              h,
-            ]);
-          }, false),
-          width: Math.max(2, Math.min(6, 1.8 + hs * 0.85)),
-          material: new Cesium.PolylineGlowMaterialProperty({
-            glowPower: Math.min(0.65, 0.2 + hs * 0.08),
-            color: waveCol.withAlpha(Math.min(0.92, 0.42 + hs * 0.09)),
-          }),
-        },
-      });
-    }
-
-    ds.entities.add({
-      position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 45),
-      ellipse: {
-        semiMinorAxis: new Cesium.CallbackProperty(() => {
-          if (buoyPlaying) pausedElapsedS = (performance.now() - t0) / 1000;
-          return 1200 + hs * 650 + Math.sin((pausedElapsedS * Math.PI * 2) / tp) * hs * 480;
-        }, false),
-        semiMajorAxis: new Cesium.CallbackProperty(() => {
-          if (buoyPlaying) pausedElapsedS = (performance.now() - t0) / 1000;
-          return 1200 + hs * 650 + Math.sin((pausedElapsedS * Math.PI * 2) / tp) * hs * 480;
-        }, false),
-        material: waveCol.withAlpha(0.18),
-        outline: true,
-        outlineColor: waveCol.withAlpha(0.9),
-        outlineWidth: 2,
-        height: 30,
-      },
-      label: {
-        text: `WAVEGUARD BUOY\n${buoyPreset === 'live' ? 'LIVE' : 'SIM'} Hs ${hs.toFixed(2)}m • Tp ${tp.toFixed(1)}s • ${dirDeg}°`,
-        font: '700 10px Inter, sans-serif',
-        fillColor: Cesium.Color.WHITE,
-        showBackground: true,
-        backgroundColor: Cesium.Color.fromCssColorString('#040B18').withAlpha(0.9),
-        backgroundPadding: new Cesium.Cartesian2(6, 4),
-        pixelOffset: new Cesium.Cartesian2(0, -18),
-        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 2200000),
-      },
-    });
-
-    viewer.dataSources.add(ds);
-    waveSimDsRef.current = ds;
-  }, [buoyPlaying, buoyPreset, loadState, portLiveWave, selectedPort, showBuoySim, targetLat, targetLng]);
 
   const toggleOceanLayer = useCallback(
     (def: OceanTileLayerDef) => {
@@ -2343,7 +2124,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
             {viewMode === '2d' ? '2D • CESIUM' : '3D • CESIUM'}
           </span>
-          <div className="inline-flex rounded-lg bg-[#040B18]/95 border border-border p-0.5 text-[10px] font-mono shadow-lg">
+          <div className="inline-flex rounded-lg bg-[#040B18]/95 border border-sky-400/25 p-0.5 text-[10px] font-mono shadow-lg">
             {([
               ['satellite', 'SAT'],
               ['dark', 'DARK'],
@@ -2354,11 +2135,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                 type="button"
                 onClick={() => setLayerMode(key)}
                 className={cn(
-                  'px-2 py-0.5 rounded-md font-bold transition-colors flex items-center gap-1',
-                  layerMode === key ? 'bg-primary text-[#030A14]' : 'text-slate-300 hover:text-white'
+                  'px-2 py-0.5 rounded-md font-bold transition-all flex items-center gap-1',
+                  layerMode === key ? 'bg-primary text-[#030A14] shadow-[0_0_12px_-3px_rgba(0,229,255,0.85)]' : 'text-slate-300 hover:text-white'
                 )}
               >
-                {key === 'satellite' && <Layers size={10} />}
+                {key === 'satellite' && <FlatSatIcon size={13} />}
+                {key === 'dark' && <FlatMoonIcon size={13} />}
+                {key === 'streets' && <FlatMapGridIcon size={13} />}
                 {label}
               </button>
             ))}
@@ -2373,44 +2156,53 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               });
             }}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showOceanPanel ? 'bg-ocean-teal text-[#030A14] border-ocean-teal' : 'bg-[#040B18]/95 text-teal-200 border-primary/40 hover:border-ocean-teal'
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
+              showOceanPanel ? 'bg-ocean-teal text-[#030A14] border-ocean-teal' : 'bg-[#040B18]/95 text-teal-100 border-teal-400/45 hover:border-ocean-teal'
             )}
           >
-            <Waves size={12} />
+            <Waves size={14} />
             OCEAN LAYERS ({enabledLayerIds.length}/{OCEAN_LAYER_CATALOG.length})
           </button>
           <button
             type="button"
-            onClick={() => setShowOceanModes((v) => !v)}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showOceanModes ? 'bg-primary text-[#030A14] border-primary' : 'bg-[#040B18]/95 text-sky-200 border-primary/40 hover:border-primary'
-            )}
-            title="Global animated ocean surface sea-state modes (separate from WAVEGUARD Buoy)"
-          >
-            OCEAN MODES
-          </button>
-          <button
-            type="button"
             onClick={() => {
-              setShowBuoySim((v) => {
+              setShowDepthPanel((v) => {
                 const next = !v;
                 if (next) {
-                  const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
-                  const lon = (selectedPort?.lon ?? targetLng ?? 80.2966) + 0.14;
-                  flyToFixed(lat, lon, 48000, 1.5);
+                  setEnabledLayerIds((prev) =>
+                    prev.some((id) => OCEAN_DEPTH_LAYERS.some((l) => l.id === id))
+                      ? prev
+                      : [...prev, activeDepthLayerId]
+                  );
+                  flyToFixed(11.0, 86.0, 3400000, 1.8);
                 }
                 return next;
               });
             }}
             className={cn(
-              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showBuoySim ? 'bg-emerald-400 text-[#030A14] border-emerald-400' : 'bg-[#040B18]/95 text-emerald-200 border-emerald-400/40 hover:border-emerald-400'
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
+              showDepthPanel
+                ? 'bg-sky-400 text-[#021120] border-sky-200 shadow-[0_0_16px_-3px_rgba(56,189,248,0.85)]'
+                : 'bg-[#040B18]/95 text-sky-200 border-sky-400/45 hover:border-sky-300'
             )}
-            title="Separate WAVEGUARD Buoy crest-line data simulation & 3D Digital Twin"
+            title="Real GEBCO 2026 global seafloor bathymetry & ocean depth legend"
           >
-            BUOY SIM
+            <FlatDepthIcon size={14} />
+            OCEAN DEPTH
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowOceanModes((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
+              showOceanModes
+                ? 'bg-primary text-[#030A14] border-primary shadow-[0_0_16px_-3px_rgba(0,229,255,0.75)]'
+                : 'bg-[#040B18]/95 text-cyan-200 border-cyan-400/45 hover:border-primary'
+            )}
+            title="Global animated ocean surface sea-state modes"
+          >
+            <FlatWaveModesIcon size={14} />
+            OCEAN MODES
           </button>
           <button
             type="button"
@@ -2425,27 +2217,15 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               });
             }}
             className={cn(
-              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
               showTsunamis
                 ? 'bg-red-500 text-white border-red-300 shadow-[0_0_16px_-3px_rgba(239,68,68,0.85)]'
                 : 'bg-[#040B18]/95 text-red-200 border-red-400/55 hover:border-red-400'
             )}
-            title="Explore Top 7 Historical Megatsunamis on 3D Earth + launch OTP-protected First-Person View"
+            title="Explore Top 7 Historical Megatsunamis with feathered real Cesium water + 1st-person Digital Twin"
           >
+            <FlatTsunamiIcon size={14} />
             TSUNAMIS (7)
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowHologram((v) => !v)}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showHologram
-                ? 'bg-[#00E5FF] text-[#021120] border-[#7DF3FF] shadow-[0_0_16px_-3px_rgba(0,229,255,0.85)]'
-                : 'bg-[#040B18]/95 text-cyan-200 border-cyan-400/50 hover:border-cyan-300'
-            )}
-            title="Toggle real-world 3D Hologram Buildings with GPU particle-morphing assembly"
-          >
-            HOLOGRAM {showHologram ? 'ON' : 'OFF'}
           </button>
           <button
             type="button"
@@ -2459,10 +2239,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               });
             }}
             className={cn(
-              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showPorts ? 'bg-amber-400 text-[#030A14] border-amber-400' : 'bg-[#040B18]/95 text-amber-200 border-amber-400/40 hover:border-amber-400'
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
+              showPorts ? 'bg-amber-400 text-[#030A14] border-amber-300' : 'bg-[#040B18]/95 text-amber-200 border-amber-400/45 hover:border-amber-300'
             )}
           >
+            <FlatAnchorIcon size={14} />
             PORTS ({MARITIME_PORTS.length})
           </button>
           <button
@@ -2481,14 +2262,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               }
             }}
             className={cn(
-              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-all shadow-lg',
               showGlobalShips
                 ? 'bg-[#00A8FF] text-[#021120] border-[#7DF3FF] shadow-[0_0_16px_-3px_rgba(0,184,255,0.75)]'
                 : 'bg-[#040B18]/95 text-[#7DF3FF] border-[#00A8FF]/55 hover:border-[#00E5FF]'
             )}
             title="Live Global Ships (Open Waters AIS — Blue Box tracking worldwide)"
           >
-            <span className={cn('inline-block h-2 w-2 rounded-[1px] border', showGlobalShips ? 'border-[#021120] bg-[#021120]/25' : 'border-[#00B8FF] bg-[#00B8FF]/30')} />
+            <FlatShipIcon size={14} />
             {showGlobalShips ? `LIVE SHIPS (${aisData ? visibleAisVessels.length : '…'})` : 'GLOBAL SHIPS'}
           </button>
         </div>
@@ -2995,8 +2776,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </div>
       )}
 
-      {/* Left-Side Separate Global Ocean Modes, Megatsunamis, Hologram Buildings, WAVEGUARD Buoy Sim, Element Inspector & Selected Port Card */}
-      {(showOceanModes || showTsunamis || showHologram || showBuoySim || (showPorts && selectedPort) || selectedElement) && (
+      {/* Left-Side Separate Ocean Depth, Ocean Modes, Megatsunamis, Element Inspector & Selected Port Card */}
+      {(showDepthPanel || showOceanModes || showTsunamis || (showPorts && selectedPort) || selectedElement) && (
         <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
@@ -3096,114 +2877,106 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             </div>
           )}
 
-          {/* Separate Panel: Real-World 3D Hologram Buildings (GPU CustomShader particle morph) */}
-          {showHologram && (
-            <div className="rounded-xl bg-[#040B18] border border-cyan-400/65 p-2.5 text-[10px] font-mono shadow-2xl space-y-2 max-w-[340px]">
+          {/* Separate Panel: Real GEBCO 2026 Ocean Depth & Seafloor Bathymetry */}
+          {showDepthPanel && (
+            <div className="rounded-xl bg-[#040B18] border border-sky-400/60 p-2.5 text-[10px] font-mono shadow-2xl space-y-2 max-w-[330px]">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-[8.5px] font-bold uppercase tracking-wider text-cyan-300">
-                    3D Hologram Buildings • GPU CustomShader
-                  </div>
-                  <div className="text-[9px] text-slate-300">
-                    {hologramStatus === 'loading' && 'Loading real-world 3D tileset…'}
-                    {hologramStatus === 'ready' && (hologramProviderLabel || 'Cesium OSM Buildings')}
-                    {hologramStatus === 'error' && 'Access token required'}
-                    {hologramStatus === 'idle' && 'Standby'}
+                <div className="flex items-center gap-1.5">
+                  <FlatDepthIcon size={16} />
+                  <div>
+                    <div className="text-[9px] font-bold uppercase tracking-wider text-sky-300">
+                      Real Ocean Depth • Bathymetry
+                    </div>
+                    <div className="text-[8.5px] text-slate-400">GEBCO 2026 &amp; NOAA / Esri Seafloor</div>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowHologram(false)}
-                  className="rounded border border-slate-700 bg-[#091529] px-1.5 py-0.5 text-[8.5px] text-slate-300 hover:border-cyan-400"
+                  onClick={() => {
+                    setShowDepthPanel(false);
+                    setEnabledLayerIds((prev) =>
+                      prev.filter((id) => !OCEAN_DEPTH_LAYERS.some((l) => l.id === id))
+                    );
+                  }}
+                  className="rounded border border-slate-700 bg-[#091529] px-1.5 py-0.5 text-[8.5px] text-slate-300 hover:border-sky-400"
                 >
                   OFF
                 </button>
               </div>
-
-              {hologramStatus === 'error' ? (
-                <div className="space-y-1.5 text-[8.5px]">
-                  <p className="text-amber-300 leading-snug">{hologramError}</p>
-                  <div className="flex gap-1">
-                    <input
-                      type="password"
-                      placeholder="Paste free Cesium Ion token (session only)"
-                      value={hologramTokenInput}
-                      onChange={(e) => {
-                        hologramTokenRef.current = e.target.value;
-                        setHologramTokenInput(e.target.value);
-                      }}
-                      className="flex-1 rounded bg-[#091529] border border-slate-700 px-1.5 py-1 text-[9px] text-white focus:border-cyan-400 focus:outline-none"
-                    />
+              <div className="flex flex-wrap gap-1">
+                {OCEAN_DEPTH_LAYERS.map((d) => {
+                  const isActive = activeDepthLayerId === d.id && enabledLayerIds.includes(d.id);
+                  return (
                     <button
+                      key={d.id}
                       type="button"
-                      onClick={() => setHologramRetrySeq((n) => n + 1)}
-                      className="rounded bg-cyan-500 px-2 py-1 text-[9px] font-bold text-[#021120]"
+                      onClick={() => {
+                        setActiveDepthLayerId(d.id);
+                        setEnabledLayerIds((prev) => [
+                          ...prev.filter((id) => !OCEAN_DEPTH_LAYERS.some((l) => l.id === id)),
+                          d.id,
+                        ]);
+                      }}
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[8.5px] font-bold border',
+                        isActive
+                          ? 'bg-sky-400 text-[#021120] border-sky-200'
+                          : 'bg-[#091529] text-slate-300 border-slate-700 hover:border-sky-400/50'
+                      )}
                     >
-                      LOAD
+                      {d.label}
                     </button>
-                  </div>
+                  );
+                })}
+              </div>
+              <div className="space-y-1">
+                <div
+                  className="h-2.5 w-full rounded-full border border-slate-700"
+                  style={{
+                    background: 'linear-gradient(90deg, #7DD3FC 0%, #0EA5E9 25%, #0369A1 50%, #1E3A8A 78%, #091534 100%)',
+                  }}
+                />
+                <div className="flex justify-between text-[7.5px] text-slate-400">
+                  <span>0m Shelf</span>
+                  <span>-200m</span>
+                  <span>-1km</span>
+                  <span>-3km</span>
+                  <span>-5km+ Trench</span>
                 </div>
-              ) : (
-                <>
-                  <label className="flex items-center gap-2 text-[8.5px] text-slate-300">
-                    <span className="shrink-0 text-slate-400">MORPH</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={hologramProgress}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        hologramAnimatingRef.current = false;
-                        hologramProgressRef.current = v;
-                        setHologramProgress(v);
-                        if (hologramShaderRef.current) {
-                          setHologramShaderState(hologramShaderRef.current, v, performance.now() / 1000);
-                        }
-                      }}
-                      className="flex-1 accent-cyan-400 h-1.5 cursor-pointer"
-                    />
-                    <span className="w-9 text-right font-bold text-primary">
-                      {Math.round(hologramProgress * 100)}%
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hologramProgressRef.current = 0;
-                        hologramAnimStartRef.current = performance.now();
-                        hologramAnimatingRef.current = true;
-                        setHologramProgress(0);
-                      }}
-                      className="flex-1 rounded bg-primary text-[#030A14] py-1 text-[9px] font-bold hover:opacity-90"
-                      title={`Replay 0% → 100% GPU morph over ${HOLOGRAM_ANIM_DURATION_S}s`}
-                    >
-                      REPLAY ({HOLOGRAM_ANIM_DURATION_S}s)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const lat = targetLat ?? 13.0827;
-                        const lon = targetLng ?? 80.2707;
-                        flyToFixed(lat, lon, 1650, 2.0);
-                      }}
-                      className="rounded border border-cyan-400/50 bg-[#091529] px-2 py-1 text-[9px] font-bold text-cyan-200 hover:border-cyan-300"
-                      title="Zoom straight down to city skyline level to watch 3D buildings assemble"
-                    >
-                      CITY VIEW
-                    </button>
-                  </div>
-                  <div className="text-[8px] text-slate-400">
-                    Scatter {HOLOGRAM_SCATTER_RADIUS}m • Rise {Math.abs(HOLOGRAM_VERTICAL_OFFSET)}m • GPU CustomShader (no PointPrimitiveCollection)
-                  </div>
-                </>
-              )}
+              </div>
+              <label className="flex items-center gap-2 text-[8.5px] text-slate-300">
+                <span className="shrink-0 text-slate-400">DEPTH OPACITY</span>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.0}
+                  step={0.05}
+                  value={oceanOpacity}
+                  onChange={(e) => setOceanOpacity(Number(e.target.value))}
+                  className="flex-1 accent-sky-400 h-1.5 cursor-pointer"
+                />
+                <span className="w-8 text-right font-bold text-sky-300">{Math.round(oceanOpacity * 100)}%</span>
+              </label>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => flyToFixed(11.35, 142.2, 2200000, 1.8)}
+                  className="flex-1 rounded bg-[#091529] border border-sky-400/45 py-1 text-[8.5px] font-bold text-sky-200 hover:border-sky-300"
+                >
+                  MARIANA TRENCH (-11km)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => flyToFixed(11.0, 86.0, 2600000, 1.8)}
+                  className="flex-1 rounded bg-[#091529] border border-sky-400/45 py-1 text-[8.5px] font-bold text-sky-200 hover:border-sky-300"
+                >
+                  BAY OF BENGAL
+                </button>
+              </div>
             </div>
           )}
 
-          {/* Separate Panel 0: Top 7 Historical Megatsunamis (real coordinates + map-blended wave wall + FPV link) */}
+          {/* Separate Panel 0: Top 7 Historical Megatsunamis (real coordinates + radial-feathered water + FPV link) */}
           {showTsunamis && (() => {
             const ev = getMegatsunamiById(selectedTsunamiId);
             return (
@@ -3278,65 +3051,6 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   >
                     GLOBE
                   </button>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Separate Panel 1: WAVEGUARD Buoy Data Simulation (harbor crest lines + 3D Twin + OTP Tsunami) */}
-          {showBuoySim && (() => {
-            const bHs = buoyPreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.62 : WAVE_PRESETS[buoyPreset].hs;
-            const bTp = buoyPreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[buoyPreset].tp;
-            const bDir = buoyPreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[buoyPreset].dir;
-            return (
-              <div className="rounded-xl bg-[#040B18] border border-emerald-400/55 p-2.5 text-[10px] font-mono shadow-2xl space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-emerald-300">
-                    BUOY SIM • {buoyPreset === 'live' ? 'LIVE DATA' : `SIM (${WAVE_PRESETS[buoyPreset].label})`}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <a
-                      href={`/digital-twin.html?scenario=${buoyPreset === 'extreme' ? 'EXTREME' : buoyPreset === 'surge' ? 'STORM' : buoyPreset === 'rough' ? 'ROUGH' : buoyPreset === 'moderate' ? 'MODERATE' : buoyPreset === 'calm' ? 'CALM' : 'NORMAL'}`}
-                      className="rounded bg-amber-500/20 border border-amber-400/55 px-1.5 py-0.5 text-[8.5px] font-bold text-amber-200 hover:bg-amber-500/35"
-                      title="Open Gerstner 3D Ocean Buoy Digital Twin with this buoy scenario"
-                    >
-                      3D TWIN ↗
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => setBuoyPlaying((v) => !v)}
-                      className="rounded bg-emerald-500/20 border border-emerald-400/45 px-1.5 py-0.5 text-[9px] font-bold text-emerald-200"
-                    >
-                      {buoyPlaying ? 'PAUSE' : 'PLAY'}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {(['live', 'calm', 'moderate', 'rough', 'extreme', 'surge'] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setBuoyPreset(k)}
-                      className={cn(
-                        'rounded px-1.5 py-0.5 text-[9px] font-bold border uppercase',
-                        buoyPreset === k
-                          ? k === 'extreme' || k === 'surge' ? 'bg-danger text-white border-danger' : 'bg-emerald-400 text-[#030A14] border-emerald-400'
-                          : 'bg-[#091529] text-slate-300 border-slate-700 hover:border-emerald-400/50'
-                      )}
-                    >
-                      {k === 'live' ? 'LIVE' : WAVE_PRESETS[k].label}
-                    </button>
-                  ))}
-                  <a
-                    href="/digital-twin.html?scenario=TSUNAMI&event=lituya_1958&view=fpv"
-                    className="rounded px-1.5 py-0.5 text-[9px] font-bold border border-red-400/75 bg-red-950/90 text-red-200 hover:bg-red-900 uppercase"
-                    title="Opens First-Person Tsunami Bore simulation in 3D Digital Twin (unlocked for testing)"
-                  >
-                    TSUNAMI
-                  </a>
-                </div>
-                <div className="text-[8.5px] text-slate-400">
-                  Harbor crest lines only: Hs <strong className="text-emerald-300">{bHs.toFixed(2)}m</strong> • Tp <strong className="text-sky-300">{bTp.toFixed(1)}s</strong> • Dir <strong className="text-teal-300">{Math.round(bDir)}°</strong>
                 </div>
               </div>
             );
