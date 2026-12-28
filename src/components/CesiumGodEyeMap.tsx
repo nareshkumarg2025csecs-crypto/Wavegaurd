@@ -1303,8 +1303,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       setAisError('');
       try {
         const q = regionDef?.bbox
-          ? `bbox=${encodeURIComponent(regionDef.bbox)}&max_age=2h&limit=1200`
-          : `mode=world&max_age=2h&limit=1350`;
+          ? `bbox=${encodeURIComponent(regionDef.bbox)}&max_age=6h&limit=3500`
+          : `mode=world&max_age=6h&limit=3500`;
         const [vResp, sResp] = await Promise.all([
           fetch(`${OCEAN_API_BASE}/api/ocean/vessels/live?${q}`),
           fetch(`${OCEAN_API_BASE}/api/ocean/vessels/stats`).catch(() => null),
@@ -1440,7 +1440,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   : isOrbitalTag
                   ? '700 9px "JetBrains Mono", monospace'
                   : '600 8.5px "JetBrains Mono", monospace',
-                fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : isOrbitalTag ? '#E0F7FF' : '#7DF3FF'),
+                fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : isOrbitalTag ? '#E0F7FF' : v.moving ? '#7DF3FF' : '#94A3B8'),
                 showBackground: true,
                 backgroundColor: Cesium.Color.fromCssColorString(isSel ? '#00365A' : '#021226').withAlpha(isOrbitalTag ? 0.78 : 0.88),
                 backgroundPadding: new Cesium.Cartesian2(4.5, 2),
@@ -1655,6 +1655,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             }, false)
           : Cesium.Cartesian3.fromDegrees(el.lon, el.lat, 65);
 
+      const isMovingEl = el.speedKt > 0;
       const shortTag =
         el.kind === 'submarine'
           ? 'SUB'
@@ -1676,30 +1677,59 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           ? 'TUG'
           : 'SHIP';
 
-      ds.entities.add({
-        id: `fleet-${el.id}`,
-        properties: { elementId: el.id },
-        position: posProp,
-        point: {
-          pixelSize: el.category === 'Submerged' ? 9 : 10,
-          color: col,
-          outlineColor: el.category === 'Submerged' ? Cesium.Color.fromCssColorString('#030812') : Cesium.Color.WHITE,
-          outlineWidth: 1.8,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
-        label: {
-          text: `${shortTag}${el.depthM < 0 ? ` ${el.depthM}m` : ''}`,
-          font: '700 9px Inter, sans-serif',
-          fillColor: col,
-          showBackground: true,
-          backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.84),
-          backgroundPadding: new Cesium.Cartesian2(4, 2),
-          pixelOffset: new Cesium.Cartesian2(0, -14),
-          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1800000),
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
-      });
+      // BLUE HIGHLIGHT ONLY FOR MOVING OBJECTS; stationary buoy/infrastructure stay muted grey/white
+      if (isMovingEl) {
+        ds.entities.add({
+          id: `fleet-${el.id}`,
+          properties: { elementId: el.id },
+          position: posProp,
+          billboard: {
+            image: getBlueBoxIcon('moving', el.headingDeg, true),
+            width: 22,
+            height: 22,
+            verticalOrigin: Cesium.VerticalOrigin.CENTER,
+            horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+          label: {
+            text: `${shortTag}${el.depthM < 0 ? ` ${el.depthM}m` : ''} • ${el.speedKt.toFixed(0)}kt`,
+            font: '700 9px "JetBrains Mono", monospace',
+            fillColor: Cesium.Color.fromCssColorString('#7DF3FF'),
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString('#021A33').withAlpha(0.9),
+            backgroundPadding: new Cesium.Cartesian2(4.5, 2),
+            pixelOffset: new Cesium.Cartesian2(0, -15),
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1800000),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+      } else {
+        ds.entities.add({
+          id: `fleet-${el.id}`,
+          properties: { elementId: el.id },
+          position: posProp,
+          point: {
+            pixelSize: 8,
+            color: Cesium.Color.fromCssColorString('#94A3B8'),
+            outlineColor: Cesium.Color.fromCssColorString('#E2E8F0'),
+            outlineWidth: 1.4,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+          label: {
+            text: shortTag,
+            font: '600 8.5px "JetBrains Mono", monospace',
+            fillColor: Cesium.Color.fromCssColorString('#CBD5E1'),
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString('#030812').withAlpha(0.82),
+            backgroundPadding: new Cesium.Cartesian2(4, 2),
+            pixelOffset: new Cesium.Cartesian2(0, -13),
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 1500000),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+      }
     }
 
     viewer.dataSources.add(ds);

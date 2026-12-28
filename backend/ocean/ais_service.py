@@ -33,12 +33,21 @@ CACHE_DIR = Path(__file__).resolve().parent.parent / "ocean_cache_data"
 SNAPSHOT_FILE = CACHE_DIR / "ais_world_snapshot.json"
 STATS_FILE = CACHE_DIR / "ais_stats.json"
 
-# Curated major global maritime corridors (minLat, minLon, maxLat, maxLon; each <= 100 sq deg)
+# Curated Indian Ocean & global maritime corridors (minLat, minLon, maxLat, maxLon; each <= 100 sq deg)
 GLOBAL_CORRIDORS: list[dict[str, Any]] = [
+    # Indian Ocean priority corridors (3,000+ real live vessels across the basin!)
     {"id": "singapore", "name": "Malacca / Singapore", "bbox": (0.0, 101.0, 4.0, 106.0), "center": (1.26, 103.85)},
+    {"id": "andaman", "name": "Andaman / N. Malacca", "bbox": (5.0, 92.0, 13.0, 99.0), "center": (9.20, 95.80)},
     {"id": "colombo", "name": "Colombo / Sri Lanka", "bbox": (4.0, 77.0, 10.0, 83.0), "center": (6.94, 79.84)},
+    {"id": "kochi", "name": "Kochi / Malabar Coast", "bbox": (7.0, 74.0, 14.0, 77.5), "center": (9.96, 76.27)},
     {"id": "mumbai", "name": "Arabian Sea / Mumbai", "bbox": (15.0, 69.0, 22.0, 74.0), "center": (18.93, 72.86)},
+    {"id": "gujarat", "name": "Gujarat / Kandla", "bbox": (20.0, 66.0, 24.0, 72.0), "center": (22.30, 69.00)},
     {"id": "hormuz", "name": "Strait of Hormuz", "bbox": (23.0, 53.0, 28.0, 59.0), "center": (26.20, 56.25)},
+    {"id": "sunda", "name": "Sunda Strait / Java", "bbox": (-9.0, 102.0, -4.0, 108.0), "center": (-6.10, 105.50)},
+    {"id": "perth", "name": "Perth / W. Australia", "bbox": (-35.0, 112.0, -29.0, 117.0), "center": (-32.05, 115.70)},
+    {"id": "capetown", "name": "Cape Town / S. Africa", "bbox": (-36.0, 16.0, -31.0, 21.0), "center": (-33.90, 18.42)},
+    {"id": "indonesia", "name": "Java Sea / Jakarta", "bbox": (-8.0, 105.0, -4.0, 113.0), "center": (-6.08, 106.88)},
+    # Global connecting corridors
     {"id": "suez", "name": "Suez / Red Sea", "bbox": (26.0, 31.0, 32.0, 37.0), "center": (29.97, 32.55)},
     {"id": "med", "name": "Mediterranean Sea", "bbox": (35.0, 10.0, 41.0, 18.0), "center": (37.50, 14.20)},
     {"id": "gibraltar", "name": "Gibraltar / Atlantic Gate", "bbox": (34.0, -8.5, 38.0, -3.0), "center": (36.12, -5.35)},
@@ -47,7 +56,6 @@ GLOBAL_CORRIDORS: list[dict[str, Any]] = [
     {"id": "tokyo", "name": "Tokyo Bay / Japan", "bbox": (33.0, 138.0, 37.0, 142.0), "center": (35.30, 139.80)},
     {"id": "korea", "name": "Korea Strait / Busan", "bbox": (33.0, 127.0, 37.0, 131.0), "center": (35.05, 129.10)},
     {"id": "philippines", "name": "Manila / South China Sea", "bbox": (12.0, 118.0, 17.0, 123.0), "center": (14.58, 120.94)},
-    {"id": "indonesia", "name": "Java Sea / Jakarta", "bbox": (-8.0, 105.0, -4.0, 113.0), "center": (-6.08, 106.88)},
     {"id": "sydney", "name": "Sydney / Tasman Sea", "bbox": (-36.0, 149.0, -31.0, 154.0), "center": (-33.86, 151.30)},
     {"id": "auckland", "name": "Auckland / S. Pacific", "bbox": (-38.5, 172.0, -34.5, 177.0), "center": (-36.83, 174.77)},
     {"id": "hawaii", "name": "Hawaii / Central Pacific", "bbox": (18.0, -161.0, 23.0, -154.0), "center": (21.29, -157.86)},
@@ -55,7 +63,6 @@ GLOBAL_CORRIDORS: list[dict[str, Any]] = [
     {"id": "us_west", "name": "US West Coast / LA", "bbox": (31.0, -122.0, 36.0, -116.0), "center": (33.72, -118.27)},
     {"id": "caribbean", "name": "Caribbean / Miami", "bbox": (22.0, -83.0, 27.0, -77.0), "center": (25.77, -80.13)},
     {"id": "panama", "name": "Panama Canal", "bbox": (7.0, -82.0, 11.0, -78.0), "center": (9.10, -79.70)},
-    {"id": "capetown", "name": "Cape Town / S. Africa", "bbox": (-36.0, 16.0, -31.0, 21.0), "center": (-33.90, 18.42)},
     {"id": "santos", "name": "Santos / Brazil", "bbox": (-26.0, -49.0, -22.0, -42.0), "center": (-23.98, -46.30)},
 ]
 
@@ -368,11 +375,11 @@ class GlobalAISService:
         self,
         mode: str = "world",
         bbox: str | None = None,
-        max_age: str = "2h",
+        max_age: str = "6h",
         moving_only: bool = False,
-        limit: int = 1350,
+        limit: int = 3500,
     ) -> dict[str, Any]:
-        limit = max(50, min(2000, limit))
+        limit = max(50, min(4000, limit))
 
         # 1. Viewport bbox request (single corridor)
         if bbox:
@@ -499,23 +506,25 @@ class GlobalAISService:
                     if ow_any:
                         sources_used.append("Open Waters AIS")
 
-            # Balanced global selection storing up to 1,800 vessels so `moving_only` works smoothly in memory
-            # IMPORTANT: cap Digitraffic Baltic bucket when Open Waters global corridors are present so Baltic never overwhelms the world!
+            # Balanced global selection storing up to 3,600 vessels — prioritizing ALL Indian Ocean corridors
+            # while capping Digitraffic Baltic when global corridors are live so India/Indian Ocean shine!
             selected: list[dict[str, Any]] = []
-            max_store = 1800
+            max_store = 3600
+            io_ids = {"singapore", "andaman", "colombo", "kochi", "mumbai", "gujarat", "hormuz", "sunda", "perth", "capetown", "indonesia"}
             if buckets:
                 non_baltic = [b for b in buckets if b[0] != "baltic"]
-                per_bucket_cap = max(35, max_store // max(1, len(buckets)))
+                per_bucket_cap = max(80, max_store // max(1, len(buckets)))
                 overflow: list[tuple[str, dict[str, Any]]] = []
                 for cid, rows in buckets:
-                    cap = min(per_bucket_cap, 90) if (cid == "baltic" and non_baltic) else per_bucket_cap
+                    # Keep EVERY real vessel in Indian Ocean corridors (up to 650 each), cap Baltic cleanly
+                    cap = 650 if cid in io_ids else (min(per_bucket_cap, 90) if (cid == "baltic" and non_baltic) else per_bucket_cap)
                     take = rows[:cap]
                     selected.extend(take)
                     per_region[cid]["shown"] = len(take)
                     for extra in rows[cap:]:
                         overflow.append((cid, extra))
                 if len(selected) < max_store and overflow:
-                    overflow.sort(key=lambda pair: (1 if pair[1]["moving"] else 0, pair[1]["sog"] or 0.0), reverse=True)
+                    overflow.sort(key=lambda pair: (1 if pair[1]["moving"] else 0, 1 if pair[0] in io_ids else 0, pair[1]["sog"] or 0.0), reverse=True)
                     for cid, item in overflow[: max_store - len(selected)]:
                         selected.append(item)
                         per_region[cid]["shown"] += 1

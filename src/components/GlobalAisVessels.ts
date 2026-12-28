@@ -69,24 +69,24 @@ export interface AisRegionJump {
 }
 
 export const AIS_REGION_JUMPS: AisRegionJump[] = [
-  { id: 'world', label: 'WORLD', lat: 14, lon: 155, altM: 18500000 },
-  { id: 'pacific', label: 'PACIFIC', lat: 18, lon: 162, altM: 14500000 },
+  { id: 'world', label: 'INDIAN OCEAN', lat: 4, lon: 80, altM: 8800000 },
+  { id: 'gujarat', label: 'GUJARAT', lat: 22.3, lon: 69.0, altM: 480000, bbox: '20.0,66.0,24.0,72.0' },
+  { id: 'mumbai', label: 'MUMBAI', lat: 18.93, lon: 72.86, altM: 220000, bbox: '15.0,69.0,22.0,74.0' },
+  { id: 'kochi', label: 'KOCHI', lat: 9.96, lon: 76.27, altM: 320000, bbox: '7.0,74.0,14.0,77.5' },
+  { id: 'colombo', label: 'COLOMBO', lat: 6.94, lon: 79.84, altM: 260000, bbox: '4.0,77.0,10.0,83.0' },
+  { id: 'andaman', label: 'ANDAMAN', lat: 9.2, lon: 95.8, altM: 580000, bbox: '5.0,92.0,13.0,99.0' },
   { id: 'singapore', label: 'SINGAPORE', lat: 1.26, lon: 103.85, altM: 190000, bbox: '0.0,101.0,4.0,106.0' },
+  { id: 'hormuz', label: 'HORMUZ', lat: 26.2, lon: 56.25, altM: 380000, bbox: '23.0,53.0,28.0,59.0' },
+  { id: 'perth', label: 'PERTH', lat: -32.05, lon: 115.7, altM: 420000, bbox: '-35.0,112.0,-29.0,117.0' },
+  { id: 'suez', label: 'SUEZ', lat: 29.97, lon: 32.55, altM: 280000, bbox: '26.0,31.0,32.0,37.0' },
+  { id: 'pacific', label: 'PACIFIC', lat: 18, lon: 162, altM: 14500000 },
   { id: 'channel', label: 'CHANNEL', lat: 51.05, lon: 1.85, altM: 320000, bbox: '49.0,-2.0,53.0,6.0' },
   { id: 'med', label: 'MED', lat: 37.5, lon: 14.2, altM: 680000, bbox: '35.0,10.0,41.0,18.0' },
-  { id: 'suez', label: 'SUEZ', lat: 29.97, lon: 32.55, altM: 280000, bbox: '26.0,31.0,32.0,37.0' },
-  { id: 'hormuz', label: 'HORMUZ', lat: 26.2, lon: 56.25, altM: 380000, bbox: '23.0,53.0,28.0,59.0' },
   { id: 'tokyo', label: 'TOKYO', lat: 35.3, lon: 139.8, altM: 220000, bbox: '33.0,138.0,37.0,142.0' },
-  { id: 'hawaii', label: 'HAWAII', lat: 21.29, lon: -157.86, altM: 520000, bbox: '18.0,-161.0,23.0,-154.0' },
   { id: 'philippines', label: 'MANILA', lat: 14.58, lon: 120.94, altM: 360000, bbox: '12.0,118.0,17.0,123.0' },
   { id: 'sydney', label: 'SYDNEY', lat: -33.86, lon: 151.3, altM: 240000, bbox: '-36.0,149.0,-31.0,154.0' },
-  { id: 'auckland', label: 'AUCKLAND', lat: -36.83, lon: 174.77, altM: 340000, bbox: '-38.5,172.0,-34.5,177.0' },
-  { id: 'us_east', label: 'US EAST', lat: 39.5, lon: -73.0, altM: 480000, bbox: '36.0,-76.0,42.0,-70.0' },
   { id: 'us_west', label: 'US WEST', lat: 33.72, lon: -118.27, altM: 240000, bbox: '31.0,-122.0,36.0,-116.0' },
-  { id: 'caribbean', label: 'MIAMI', lat: 25.77, lon: -80.13, altM: 380000, bbox: '22.0,-83.0,27.0,-77.0' },
   { id: 'panama', label: 'PANAMA', lat: 9.1, lon: -79.7, altM: 260000, bbox: '7.0,-82.0,11.0,-78.0' },
-  { id: 'mumbai', label: 'MUMBAI', lat: 18.93, lon: 72.86, altM: 220000, bbox: '15.0,69.0,22.0,74.0' },
-  { id: 'colombo', label: 'COLOMBO', lat: 6.94, lon: 79.84, altM: 260000, bbox: '4.0,77.0,10.0,83.0' },
   { id: 'capetown', label: 'CAPE TOWN', lat: -33.9, lon: 18.42, altM: 280000, bbox: '-36.0,16.0,-31.0,21.0' },
   { id: 'santos', label: 'SANTOS', lat: -23.98, lon: -46.3, altM: 280000, bbox: '-26.0,-49.0,-22.0,-42.0' },
   { id: 'gibraltar', label: 'GIBRALTAR', lat: 36.12, lon: -5.35, altM: 360000, bbox: '34.0,-8.5,38.0,-3.0' },
@@ -138,10 +138,10 @@ export function getBlueBoxIcon(
         : `<circle cx="${cx}" cy="${cy}" r="2.6" fill="#00E5FF"/>`;
     svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${box}${arrow}</svg>`;
   } else {
-    const box = boxEnabled
-      ? `<path d="M2 5.5V2H5.5M${size - 5.5} 2H${size - 2}V5.5M2 ${size - 5.5}V${size - 2}H5.5M${size - 5.5} ${size - 2}H${size - 2}V${size - 5.5}" fill="none" stroke="#7DD3FC" stroke-width="1.15"/>`
-      : '';
-    svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${box}<circle cx="${cx}" cy="${cy}" r="1.9" fill="#38BDF8"/></svg>`;
+    // Stationary / moored vessel: muted slate-grey dot (NO blue highlight — blue is strictly reserved for MOVING objects!)
+    svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <circle cx="${cx}" cy="${cy}" r="3.1" fill="#64748B" fill-opacity="0.72" stroke="#94A3B8" stroke-width="0.9"/>
+    </svg>`;
   }
 
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

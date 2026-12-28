@@ -186,9 +186,9 @@ async def ocean_wind_grid(
 async def ocean_vessels_live(
     mode: str = Query(default="world"),
     bbox: str | None = Query(default=None, description="minLat,minLon,maxLat,maxLon (<=100 sq deg)"),
-    max_age: str = Query(default="2h"),
+    max_age: str = Query(default="6h"),
     moving_only: bool = Query(default=False),
-    limit: int = Query(default=900, ge=50, le=2000),
+    limit: int = Query(default=3500, ge=50, le=4000),
     svc: GlobalAISService = Depends(get_ais_service),
 ) -> dict:
     try:
