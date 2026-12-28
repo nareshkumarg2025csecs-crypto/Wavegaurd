@@ -447,7 +447,7 @@ export const OceanDataPage: React.FC = () => {
       {/* Existing CesiumJS Earth Extended with Live Ocean Layers */}
       <Card
         title="CesiumJS 3D Ocean Earth — Scientific Layers"
-        subtitle="Open the 'Ocean Layers' panel inside the map to toggle GEBCO 2026 bathymetry, NOAA SST, Salinity, Chlorophyll-a, Current vectors, Marine Life & Vessel (illustrative)."
+        subtitle="Open 'Ocean Layers' for 27 free ocean layers, or click 'GLOBAL SHIPS' to turn ON live worldwide vessels (Open Waters AIS — blue box tracking with speed, heading & wake tracks)."
         action={
           <div className="inline-flex rounded-lg bg-surface-2 border border-border p-0.5 text-[10px] font-bold">
             <button

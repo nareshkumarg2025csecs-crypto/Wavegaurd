@@ -30,6 +30,16 @@ import {
 } from './oceanLayerCatalog';
 import { MARITIME_PORTS, type MaritimePort } from './portsCatalog';
 import { OCEAN_ELEMENTS, type OceanElementDef } from './oceanElementsCatalog';
+import {
+  AIS_REGION_JUMPS,
+  formatAisAge,
+  getBlueBoxIcon,
+  type AisRegionJump,
+  type AisStatsPayload,
+  type AisTrackPoint,
+  type LiveAisPayload,
+  type LiveAisVessel,
+} from './GlobalAisVessels';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
@@ -280,6 +290,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const liveVectorDsRef = useRef<any>(null);
   const windDsRef = useRef<any>(null);
   const fleetDsRef = useRef<any>(null);
+  const liveShipsDsRef = useRef<any>(null);
+  const shipTrackDsRef = useRef<any>(null);
+  const liveShipsRef = useRef<LiveAisVessel[]>([]);
   const marineDsRef = useRef<any>(null);
   const portsDsRef = useRef<any>(null);
   const waveSimDsRef = useRef<any>(null);
@@ -302,6 +315,20 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [showPorts, setShowPorts] = useState(defaultShowPorts);
   const [showFleet, setShowFleet] = useState(defaultShowFleet);
   const [selectedElement, setSelectedElement] = useState<OceanElementDef | null>(null);
+  const [showGlobalShips, setShowGlobalShips] = useState(false);
+  const [showShipsPanel, setShowShipsPanel] = useState(false);
+  const [aisMovingOnly, setAisMovingOnly] = useState(false);
+  const [aisShowBoxes, setAisShowBoxes] = useState(true);
+  const [aisShowLabels, setAisShowLabels] = useState(true);
+  const [aisAutoRefresh, setAisAutoRefresh] = useState(true);
+  const [aisRegion, setAisRegion] = useState<string>('world');
+  const [aisData, setAisData] = useState<LiveAisPayload | null>(null);
+  const [aisStats, setAisStats] = useState<AisStatsPayload | null>(null);
+  const [aisLoading, setAisLoading] = useState(false);
+  const [aisError, setAisError] = useState<string>('');
+  const [selectedVessel, setSelectedVessel] = useState<LiveAisVessel | null>(null);
+  const [vesselTrackPts, setVesselTrackPts] = useState<AisTrackPoint[]>([]);
+  const [vesselTrackLoading, setVesselTrackLoading] = useState(false);
   const [showWaveSim, setShowWaveSim] = useState(defaultShowWaveSim);
   const [wavePreset, setWavePreset] = useState<WaveSimPreset>('live');
   const [waveSimPlaying, setWaveSimPlaying] = useState(true);
@@ -680,6 +707,16 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           if (elId) {
             const el = OCEAN_ELEMENTS.find((x) => x.id === elId);
             if (el) setSelectedElement(el);
+            return;
+          }
+          const aisMmsi = picked.id.properties?.aisMmsi?.getValue?.(Cesium.JulianDate.now());
+          if (aisMmsi !== undefined && aisMmsi !== null) {
+            const v = liveShipsRef.current.find((x) => x.mmsi === Number(aisMmsi));
+            if (v) {
+              setSelectedVessel(v);
+              setSelectedElement(null);
+              setVesselTrackPts([]);
+            }
             return;
           }
           const entId = String(picked.id.id ?? '');
@@ -1254,6 +1291,192 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [enabledLayerIds, loadState]);
 
+  // ─── Global Live AIS Ships ("God's Eye View" BLUE BOX layer) ────────────────
+  const fetchLiveShips = useCallback(
+    async (regionId?: string, movingFlag?: boolean) => {
+      const targetRegionId = regionId ?? aisRegion;
+      const moveOnly = movingFlag ?? aisMovingOnly;
+      const regionDef = AIS_REGION_JUMPS.find((r) => r.id === targetRegionId);
+      setAisLoading(true);
+      setAisError('');
+      try {
+        const q = regionDef?.bbox
+          ? `bbox=${encodeURIComponent(regionDef.bbox)}&max_age=2h&moving_only=${moveOnly}&limit=1200`
+          : `mode=world&max_age=2h&moving_only=${moveOnly}&limit=1000`;
+        const [vResp, sResp] = await Promise.all([
+          fetch(`${OCEAN_API_BASE}/api/ocean/vessels/live?${q}`),
+          fetch(`${OCEAN_API_BASE}/api/ocean/vessels/stats`).catch(() => null),
+        ]);
+        if (!vResp.ok) throw new Error(`HTTP ${vResp.status}`);
+        const vJson = (await vResp.json()) as LiveAisPayload;
+        setAisData(vJson);
+        liveShipsRef.current = vJson.vessels ?? [];
+        if (sResp && sResp.ok) {
+          const sJson = (await sResp.json()) as AisStatsPayload;
+          setAisStats(sJson);
+        }
+      } catch (err) {
+        setAisError(err instanceof Error ? err.message : 'Failed to load live AIS vessels');
+      } finally {
+        setAisLoading(false);
+      }
+    },
+    [aisMovingOnly, aisRegion]
+  );
+
+  // Load ships immediately when toggled ON, and optionally auto-refresh every 60 s
+  useEffect(() => {
+    if (!showGlobalShips) return;
+    const raf = window.requestAnimationFrame(() => {
+      void fetchLiveShips();
+    });
+    if (!aisAutoRefresh) return () => window.cancelAnimationFrame(raf);
+    const id = window.setInterval(() => {
+      void fetchLiveShips();
+    }, 60000);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearInterval(id);
+    };
+  }, [aisAutoRefresh, fetchLiveShips, showGlobalShips]);
+
+  // Render crisp God's Eye View BLUE BOX markers for all live global ships
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (liveShipsDsRef.current) {
+      viewer.dataSources.remove(liveShipsDsRef.current, true);
+      liveShipsDsRef.current = null;
+    }
+    if (!showGlobalShips || !aisData?.vessels?.length) return;
+
+    const ds = new Cesium.CustomDataSource('waveguard-global-ais');
+    const selMmsi = selectedVessel?.mmsi ?? null;
+
+    for (const v of aisData.vessels) {
+      if (aisMovingOnly && !v.moving) continue;
+      const isSel = selMmsi === v.mmsi;
+      const heading = v.heading ?? v.cog ?? null;
+      const iconState = isSel ? 'selected' : v.moving ? 'moving' : 'moored';
+      const iconUrl = getBlueBoxIcon(iconState, heading, aisShowBoxes);
+
+      ds.entities.add({
+        id: `ais-${v.mmsi}`,
+        position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, isSel ? 95 : v.moving ? 65 : 40),
+        properties: { aisMmsi: v.mmsi },
+        billboard: {
+          image: iconUrl,
+          width: isSel ? 34 : v.moving ? 20 : 13,
+          height: isSel ? 34 : v.moving ? 20 : 13,
+          verticalOrigin: Cesium.VerticalOrigin.CENTER,
+          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          scaleByDistance: new Cesium.NearFarScalar(50000, isSel ? 1.15 : 1.05, 22000000, isSel ? 0.9 : 0.42),
+        },
+        label:
+          aisShowLabels || isSel
+            ? {
+                text: isSel
+                  ? `▣ ${v.name}${v.sog != null ? ` • ${v.sog.toFixed(1)}kt` : ''}`
+                  : `${v.name}${v.sog != null && v.moving ? ` ${v.sog.toFixed(0)}kt` : ''}`,
+                font: isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9px "JetBrains Mono", monospace',
+                fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : '#7DF3FF'),
+                showBackground: true,
+                backgroundColor: Cesium.Color.fromCssColorString(isSel ? '#00365A' : '#021226').withAlpha(0.9),
+                backgroundPadding: new Cesium.Cartesian2(5, 2.5),
+                pixelOffset: new Cesium.Cartesian2(0, isSel ? -22 : -14),
+                verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                distanceDisplayCondition: isSel
+                  ? new Cesium.DistanceDisplayCondition(0, 28000000)
+                  : new Cesium.DistanceDisplayCondition(0, 950000),
+              }
+            : undefined,
+      });
+    }
+
+    viewer.dataSources.add(ds);
+    liveShipsDsRef.current = ds;
+  }, [aisData, aisMovingOnly, aisShowBoxes, aisShowLabels, loadState, selectedVessel, showGlobalShips]);
+
+  // Render real live AIS wake/track polyline behind the selected ship
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+    if (shipTrackDsRef.current) {
+      viewer.dataSources.remove(shipTrackDsRef.current, true);
+      shipTrackDsRef.current = null;
+    }
+    if (!showGlobalShips || vesselTrackPts.length < 2) return;
+
+    const ds = new Cesium.CustomDataSource('waveguard-ais-track');
+    const flat: number[] = [];
+    for (const pt of vesselTrackPts) {
+      if (Number.isFinite(pt.lon) && Number.isFinite(pt.lat)) flat.push(pt.lon, pt.lat, 50);
+    }
+    if (flat.length >= 6) {
+      ds.entities.add({
+        id: 'ais-selected-track',
+        polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights(flat),
+          width: 2.8,
+          material: new Cesium.PolylineGlowMaterialProperty({
+            glowPower: 0.35,
+            color: Cesium.Color.fromCssColorString('#00B8FF'),
+          }),
+        },
+      });
+    }
+    viewer.dataSources.add(ds);
+    shipTrackDsRef.current = ds;
+  }, [loadState, showGlobalShips, vesselTrackPts]);
+
+  const handleLoadVesselTrack = useCallback(async (vessel: LiveAisVessel) => {
+    setVesselTrackLoading(true);
+    try {
+      const resp = await fetch(`${OCEAN_API_BASE}/api/ocean/vessels/${vessel.mmsi}/track`);
+      const json = await resp.json();
+      if (json?.ok && Array.isArray(json.points)) {
+        setVesselTrackPts(json.points as AisTrackPoint[]);
+      } else {
+        setVesselTrackPts([]);
+      }
+    } catch {
+      setVesselTrackPts([]);
+    } finally {
+      setVesselTrackLoading(false);
+    }
+  }, []);
+
+  const jumpToAisRegion = useCallback(
+    (region: AisRegionJump) => {
+      setAisRegion(region.id);
+      if (!showGlobalShips) setShowGlobalShips(true);
+      const viewer = viewerRef.current;
+      const Cesium = cesiumRef.current;
+      if (viewer && !viewer.isDestroyed() && Cesium) {
+        releaseCamera();
+        setLocZoomMaxIn(false);
+        isFlyingRef.current = true;
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(region.lon, region.lat, region.altM),
+          orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+          duration: 2.0,
+          complete: () => {
+            isFlyingRef.current = false;
+          },
+          cancel: () => {
+            isFlyingRef.current = false;
+          },
+        });
+      }
+      void fetchLiveShips(region.id);
+    },
+    [fetchLiveShips, releaseCamera, showGlobalShips]
+  );
+
   // 13 Useful Ocean & Maritime Elements (Cargo, Tanker, Research, Patrol, Fishing, Tug, Sub, ROV, Cable, Zones)
   // Explicitly labeled as Illustrative Demo (NOT live AIS tracking)
   useEffect(() => {
@@ -1754,7 +1977,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setShowOceanPanel((v) => !v)}
+            onClick={() => {
+              setShowOceanPanel((v) => {
+                const next = !v;
+                if (next) setShowShipsPanel(false);
+                return next;
+              });
+            }}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
               showOceanPanel ? 'bg-ocean-teal text-[#030A14] border-ocean-teal' : 'bg-[#040B18]/95 text-teal-200 border-primary/40 hover:border-ocean-teal'
@@ -1814,25 +2043,42 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           <button
             type="button"
             onClick={() => {
-              setShowFleet((v) => {
-                const next = !v;
-                if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
+              const turningOn = !showGlobalShips;
+              if (turningOn) {
+                setShowGlobalShips(true);
+                setShowShipsPanel(true);
+                setShowOceanPanel(false);
+                if (viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
                   releaseCamera();
+                  setLocZoomMaxIn(false);
+                  isFlyingRef.current = true;
                   viewerRef.current.camera.flyTo({
-                    destination: cesiumRef.current.Cartesian3.fromDegrees(80.62, 13.12, 160000),
-                    duration: 1.4,
+                    destination: cesiumRef.current.Cartesian3.fromDegrees(42, 18, 18500000),
+                    orientation: { heading: 0, pitch: cesiumRef.current.Math.toRadians(-90), roll: 0 },
+                    duration: 2.0,
+                    complete: () => {
+                      isFlyingRef.current = false;
+                    },
+                    cancel: () => {
+                      isFlyingRef.current = false;
+                    },
                   });
                 }
-                return next;
-              });
+              } else {
+                setShowShipsPanel((p) => !p);
+                setShowOceanPanel(false);
+              }
             }}
             className={cn(
               'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showFleet ? 'bg-emerald-400 text-[#030A14] border-emerald-400' : 'bg-[#040B18]/95 text-emerald-200 border-emerald-400/40 hover:border-emerald-400'
+              showGlobalShips
+                ? 'bg-[#00A8FF] text-[#021120] border-[#7DF3FF] shadow-[0_0_16px_-3px_rgba(0,184,255,0.75)]'
+                : 'bg-[#040B18]/95 text-[#7DF3FF] border-[#00A8FF]/55 hover:border-[#00E5FF]'
             )}
-            title="Toggle 13 illustrative ocean elements (Cargo, Tanker, Submarine, ROV, Cable, Zones)"
+            title="Live Global Ships (Open Waters AIS — Blue Box tracking worldwide)"
           >
-            FLEET ({OCEAN_ELEMENTS.length})
+            <span className={cn('inline-block h-2 w-2 rounded-[1px] border', showGlobalShips ? 'border-[#021120] bg-[#021120]/25' : 'border-[#00B8FF] bg-[#00B8FF]/30')} />
+            {showGlobalShips ? `LIVE SHIPS (${aisData?.returned_count ?? '…'})` : 'GLOBAL SHIPS'}
           </button>
         </div>
 
@@ -1840,6 +2086,163 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#040B18]/95 border border-warning/50 px-2.5 py-1 text-[10px] font-semibold text-warning shadow-lg">
             Last known estimate (stale)
           </span>
+        )}
+
+        {/* Blue-Box Global Live Moving Sea Objects Panel */}
+        {showShipsPanel && (
+          <div className="pointer-events-auto mt-1 w-[305px] max-h-[460px] flex flex-col rounded-xl bg-[#031020]/97 border-2 border-[#00A8FF]/75 text-[10.5px] shadow-[0_0_28px_-6px_rgba(0,168,255,0.65)] overflow-hidden font-mono">
+            <div className="p-2.5 border-b border-[#00A8FF]/30 bg-[#041830] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="inline-block h-3 w-3 rounded-[2px] border-2 border-[#7DF3FF] bg-[#00A8FF]/30 shrink-0" />
+                <span className="font-bold text-[#7DF3FF] uppercase tracking-wider text-[10px] truncate">
+                  GLOBAL LIVE SHIPS (BLUE BOX)
+                </span>
+              </div>
+              <button type="button" onClick={() => setShowShipsPanel(false)} className="text-slate-400 hover:text-white" aria-label="Close ships panel">
+                <X size={13} />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-2.5 space-y-2.5 flex-1">
+              {/* Primary ON/OFF Switch */}
+              <div className="flex items-center justify-between rounded-lg border border-[#00A8FF]/45 bg-[#051B34] px-2.5 py-2">
+                <div>
+                  <div className="text-[10px] font-bold text-white">All Moving Sea Objects</div>
+                  <div className="text-[8.5px] text-sky-300/85">Open Waters AIS • Live Worldwide</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGlobalShips((v) => {
+                      const next = !v;
+                      if (!next) {
+                        setSelectedVessel(null);
+                        setVesselTrackPts([]);
+                      }
+                      return next;
+                    });
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-bold transition-colors',
+                    showGlobalShips ? 'bg-[#00B8FF] border-[#7DF3FF] text-[#021120]' : 'bg-slate-900 border-slate-600 text-slate-300'
+                  )}
+                >
+                  {showGlobalShips ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              {/* Blue Box Live Telemetry Counters */}
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded-lg border border-[#00A8FF]/40 bg-[#041528] py-1.5 px-1">
+                  <div className="text-[8px] text-sky-300">TRACKED</div>
+                  <div className="text-xs font-bold text-white tabular-nums">
+                    {aisLoading ? '…' : aisData?.returned_count ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#00E5FF]/50 bg-[#041B2E] py-1.5 px-1">
+                  <div className="text-[8px] text-[#7DF3FF]">MOVING</div>
+                  <div className="text-xs font-bold text-[#00E5FF] tabular-nums">
+                    {aisLoading ? '…' : aisData?.moving_returned ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-sky-500/35 bg-[#041528] py-1.5 px-1">
+                  <div className="text-[8px] text-sky-300">OBSERVED</div>
+                  <div className="text-xs font-bold text-sky-200 tabular-nums">
+                    {aisData?.total_observed != null ? aisData.total_observed.toLocaleString() : '—'}
+                  </div>
+                </div>
+              </div>
+
+              {aisStats?.events_per_second != null && (
+                <div className="flex items-center justify-between text-[8.5px] text-sky-200/85 px-1">
+                  <span>Feed: <strong className="text-[#00E5FF]">{aisStats.events_per_second} msg/s</strong></span>
+                  <button
+                    type="button"
+                    onClick={() => void fetchLiveShips()}
+                    disabled={aisLoading || !showGlobalShips}
+                    className="rounded border border-[#00A8FF]/50 bg-[#06203E] px-1.5 py-0.5 text-[8.5px] font-bold text-[#7DF3FF] hover:bg-[#00A8FF]/20 disabled:opacity-45"
+                  >
+                    {aisLoading ? 'SYNC…' : 'REFRESH'}
+                  </button>
+                </div>
+              )}
+
+              {aisError && (
+                <div className="rounded-lg border border-danger/50 bg-danger-light px-2 py-1 text-[9px] text-danger">
+                  AIS error: {aisError}
+                </div>
+              )}
+
+              {/* Moving Objects Filter Switches */}
+              <div className="space-y-1 border-t border-[#00A8FF]/25 pt-2">
+                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">Display Controls</div>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                  <span>Moving Only (SOG &gt; 0.5 kt)</span>
+                  <input type="checkbox" checked={aisMovingOnly} onChange={(e) => setAisMovingOnly(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                </label>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                  <span>Blue Box Reticles</span>
+                  <input type="checkbox" checked={aisShowBoxes} onChange={(e) => setAisShowBoxes(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                </label>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                  <span>Ship Name &amp; Speed Labels</span>
+                  <input type="checkbox" checked={aisShowLabels} onChange={(e) => setAisShowLabels(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                </label>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                  <span>Auto-Refresh (60s)</span>
+                  <input type="checkbox" checked={aisAutoRefresh} onChange={(e) => setAisAutoRefresh(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                </label>
+                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-emerald-300 border-t border-slate-800/80 pt-1.5 mt-1">
+                  <span>Local Demo Corridor ({OCEAN_ELEMENTS.length}, Not AIS)</span>
+                  <input
+                    type="checkbox"
+                    checked={showFleet}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setShowFleet(next);
+                      if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
+                        releaseCamera();
+                        viewerRef.current.camera.flyTo({
+                          destination: cesiumRef.current.Cartesian3.fromDegrees(80.62, 13.12, 160000),
+                          duration: 1.4,
+                        });
+                      }
+                    }}
+                    className="accent-emerald-400 h-3.5 w-3.5"
+                  />
+                </label>
+              </div>
+
+              {/* Jump to Global Shipping Hotspots */}
+              <div className="space-y-1.5 border-t border-[#00A8FF]/25 pt-2">
+                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">
+                  Jump Worldwide ({AIS_REGION_JUMPS.length} Regions)
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {AIS_REGION_JUMPS.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => jumpToAisRegion(r)}
+                      className={cn(
+                        'rounded border px-1.5 py-1 text-[8.5px] font-bold truncate transition-colors',
+                        aisRegion === r.id
+                          ? 'bg-[#00A8FF] border-[#7DF3FF] text-[#021120]'
+                          : 'bg-[#06182C] border-[#00A8FF]/30 text-sky-100 hover:border-[#00E5FF]'
+                      )}
+                      title={r.label}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-[8.5px] text-slate-400 leading-snug border-t border-slate-800 pt-1.5">
+                Real coastal AIS receivers worldwide (Open Waters AIS — free, live). Click any <strong className="text-[#7DF3FF]">blue box</strong> to inspect MMSI, speed, heading &amp; wake track. Gaps show empty ocean — zero fake ships.
+              </p>
+            </div>
+          </div>
         )}
 
         {showOceanPanel && (
@@ -2036,9 +2439,104 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </button>
       </div>
 
-      {/* Live Wave Simulation, Element Inspector & Selected Port Card */}
-      {(showWaveSim || (showPorts && selectedPort) || selectedElement) && (
-        <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
+      {/* Live Wave Simulation, Blue-Box Vessel Inspector, Element Inspector & Selected Port Card */}
+      {(showWaveSim || (showPorts && selectedPort) || selectedElement || selectedVessel) && (
+        <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[335px] pointer-events-auto">
+          {selectedVessel && (
+            <div className="rounded-xl bg-[#031124]/97 border-2 border-[#00B8FF] p-2.5 text-[10px] font-mono shadow-[0_0_24px_-4px_rgba(0,184,255,0.7)] space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-2.5 rounded-[1px] border border-[#7DF3FF] bg-[#00A8FF]/35 shrink-0" />
+                    <span className="text-[8.5px] font-bold uppercase text-[#7DF3FF]">
+                      LIVE AIS • {selectedVessel.moving ? 'MOVING' : 'MOORED'} • {selectedVessel.type_label}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-white leading-tight truncate mt-0.5">{selectedVessel.name}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedVessel(null);
+                    setVesselTrackPts([]);
+                  }}
+                  className="text-slate-400 hover:text-white shrink-0"
+                  aria-label="Close vessel inspector"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-center border-t border-[#00A8FF]/30 pt-1.5">
+                <div className="rounded bg-[#061C36] py-1">
+                  <div className="text-[7.5px] text-sky-300">SOG</div>
+                  <div className="text-[#00E5FF] font-bold">{selectedVessel.sog != null ? `${selectedVessel.sog.toFixed(1)} kt` : '—'}</div>
+                </div>
+                <div className="rounded bg-[#061C36] py-1">
+                  <div className="text-[7.5px] text-sky-300">COG / HDG</div>
+                  <div className="text-white font-bold">
+                    {selectedVessel.cog != null ? `${selectedVessel.cog.toFixed(0)}°` : '—'} / {selectedVessel.heading != null ? `${selectedVessel.heading.toFixed(0)}°` : '—'}
+                  </div>
+                </div>
+                <div className="rounded bg-[#061C36] py-1">
+                  <div className="text-[7.5px] text-sky-300">FLAG</div>
+                  <div className="text-amber-200 font-bold">{selectedVessel.flag ?? '—'}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[8.5px] text-slate-300">
+                <span>MMSI: <strong className="text-white">{selectedVessel.mmsi}</strong></span>
+                {selectedVessel.callsign && <span>CS: <strong className="text-sky-200">{selectedVessel.callsign}</strong></span>}
+                {selectedVessel.length_m && <span>SIZE: <strong className="text-sky-200">{selectedVessel.length_m}×{selectedVessel.beam_m ?? '?'}m</strong></span>}
+                {selectedVessel.destination && <span>DEST: <strong className="text-teal-300">{selectedVessel.destination}</strong></span>}
+                <span>POS: <strong className="text-slate-200">{selectedVessel.lat.toFixed(4)}, {selectedVessel.lon.toFixed(4)}</strong></span>
+                <span>SEEN: <strong className="text-sky-300">{formatAisAge(selectedVessel.position_at)}</strong></span>
+              </div>
+              <div className="flex items-center gap-1.5 pt-1 border-t border-[#00A8FF]/25">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadVesselTrack(selectedVessel)}
+                  disabled={vesselTrackLoading}
+                  className="flex-1 rounded bg-[#00A8FF] px-2 py-1 text-[9px] font-bold text-[#021120] hover:bg-[#38BDF8] disabled:opacity-50"
+                >
+                  {vesselTrackLoading ? 'LOADING TRACK…' : vesselTrackPts.length > 0 ? `TRACK (${vesselTrackPts.length} PTS)` : 'SHOW LIVE TRACK'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const viewer = viewerRef.current;
+                    const Cesium = cesiumRef.current;
+                    if (!viewer || viewer.isDestroyed() || !Cesium) return;
+                    releaseCamera();
+                    setLocZoomMaxIn(false);
+                    isFlyingRef.current = true;
+                    viewer.camera.flyTo({
+                      destination: Cesium.Cartesian3.fromDegrees(selectedVessel.lon, selectedVessel.lat, 18000),
+                      orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+                      duration: 1.8,
+                      complete: () => {
+                        isFlyingRef.current = false;
+                      },
+                      cancel: () => {
+                        isFlyingRef.current = false;
+                      },
+                    });
+                  }}
+                  className="rounded border border-[#00A8FF]/60 bg-[#06203E] px-2 py-1 text-[9px] font-bold text-[#7DF3FF] hover:bg-[#00A8FF]/20"
+                >
+                  FOCUS
+                </button>
+                {vesselTrackPts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setVesselTrackPts([])}
+                    className="rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-[9px] text-slate-300 hover:text-white"
+                  >
+                    CLR
+                  </button>
+                )}
+              </div>
+              <div className="text-[8px] text-slate-400">Source: Open Waters AIS ({selectedVessel.source})</div>
+            </div>
+          )}
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18]/97 border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
               <div className="flex items-start justify-between gap-2">
@@ -2176,6 +2674,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         <span><strong className="text-primary">ALT</strong> {formatAltitude(camHud.alt)}</span>
         <span><strong className="text-teal-300">ERR</strong> ±{accuracyM.toFixed(1)} m</span>
         <span><strong className="text-sky-300">LAYERS</strong> {enabledLayerIds.length}</span>
+        {showGlobalShips && (
+          <span><strong className="text-[#00B8FF]">▣ SHIPS</strong> {aisData?.returned_count ?? 0}</span>
+        )}
         <span className="text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
 

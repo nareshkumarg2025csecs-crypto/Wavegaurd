@@ -1,8 +1,9 @@
 """FastAPI router exposing unified WAVEGUARD oceanographic endpoints (/api/ocean/*)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 
+from .ais_service import GlobalAISService
 from .ocean_data_service import OceanDataService
 from .ocean_metadata import DEFAULT_REGION
 
@@ -14,6 +15,14 @@ def get_ocean_service(request: Request) -> OceanDataService:
     if svc is None:
         svc = OceanDataService()
         request.app.state.ocean_service = svc
+    return svc
+
+
+def get_ais_service(request: Request) -> GlobalAISService:
+    svc = getattr(request.app.state, "ais_service", None)
+    if svc is None:
+        svc = GlobalAISService()
+        request.app.state.ais_service = svc
     return svc
 
 
@@ -171,3 +180,37 @@ async def ocean_wind_grid(
         return await svc.get_wind_grid(lat_min, lat_max, lon_min, lon_max)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/vessels/live")
+async def ocean_vessels_live(
+    mode: str = Query(default="world"),
+    bbox: str | None = Query(default=None, description="minLat,minLon,maxLat,maxLon (<=100 sq deg)"),
+    max_age: str = Query(default="2h"),
+    moving_only: bool = Query(default=False),
+    limit: int = Query(default=900, ge=50, le=2000),
+    svc: GlobalAISService = Depends(get_ais_service),
+) -> dict:
+    try:
+        return await svc.get_live_vessels(
+            mode=mode,
+            bbox=bbox,
+            max_age=max_age,
+            moving_only=moving_only,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/vessels/stats")
+async def ocean_vessels_stats(svc: GlobalAISService = Depends(get_ais_service)) -> dict:
+    return await svc.get_stats()
+
+
+@router.get("/vessels/{mmsi}/track")
+async def ocean_vessel_track(
+    mmsi: int = Path(..., ge=10000000, le=999999999),
+    svc: GlobalAISService = Depends(get_ais_service),
+) -> dict:
+    return await svc.get_vessel_track(mmsi)
