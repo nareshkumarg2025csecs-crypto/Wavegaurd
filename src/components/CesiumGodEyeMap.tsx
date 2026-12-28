@@ -51,6 +51,13 @@ import {
   MEGATSUNAMIS,
   type MegatsunamiEvent,
 } from './megatsunamisCatalog';
+import {
+  HOLOGRAM_ANIM_DURATION_S,
+  HOLOGRAM_SCATTER_RADIUS,
+  HOLOGRAM_VERTICAL_OFFSET,
+  loadHologramBuildingsTileset,
+  setHologramShaderState,
+} from './CesiumHologramBuildings';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
@@ -266,6 +273,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const waveSimDsRef = useRef<any>(null);
   const megatsunamiDsRef = useRef<any>(null);
   const waterPrimitiveRef = useRef<any>(null);
+  const hologramTilesetRef = useRef<any>(null);
+  const hologramShaderRef = useRef<any>(null);
+  const hologramPreUpdateRef = useRef<(() => void) | null>(null);
+  const hologramProgressRef = useRef<number>(0);
+  const hologramAnimStartRef = useRef<number>(0);
+  const hologramAnimatingRef = useRef<boolean>(false);
+  const hologramTokenRef = useRef<string>('');
   const orbitActiveRef = useRef(false);
   const orbitListenerRef = useRef<(() => void) | null>(null);
   const lastCoordKeyRef = useRef<string>('');
@@ -313,6 +327,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [buoyPlaying, setBuoyPlaying] = useState(true);
   const [showTsunamis, setShowTsunamis] = useState(false);
   const [selectedTsunamiId, setSelectedTsunamiId] = useState<string>(MEGATSUNAMIS[0].id);
+  const [showHologram, setShowHologram] = useState(false);
+  const [hologramStatus, setHologramStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [hologramProviderLabel, setHologramProviderLabel] = useState<string>('');
+  const [hologramError, setHologramError] = useState<string>('');
+  const [hologramProgress, setHologramProgress] = useState<number>(0);
+  const [hologramTokenInput, setHologramTokenInput] = useState<string>('');
+  const [hologramRetrySeq, setHologramRetrySeq] = useState<number>(0);
   const [selectedPort, setSelectedPort] = useState<MaritimePort | null>(
     defaultShowPorts ? MARITIME_PORTS[0] : null
   );
@@ -1948,6 +1969,113 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     return () => window.clearInterval(timer);
   }, [oceanCycleActive, showOceanModes]);
 
+  // Real-world 3D Hologram Buildings (GPU CustomShader particle morphing, ON/OFF toggle)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
+
+    const detachPreUpdate = () => {
+      if (hologramPreUpdateRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
+        viewerRef.current.scene.preUpdate.removeEventListener(hologramPreUpdateRef.current);
+      }
+      hologramPreUpdateRef.current = null;
+    };
+
+    if (!showHologram) {
+      hologramAnimatingRef.current = false;
+      detachPreUpdate();
+      if (hologramTilesetRef.current) {
+        hologramTilesetRef.current.show = false;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const startLoop = () => {
+      detachPreUpdate();
+      hologramProgressRef.current = 0;
+      hologramAnimStartRef.current = performance.now();
+      hologramAnimatingRef.current = true;
+      setHologramProgress(0);
+
+      let lastUiPush = 0;
+      const tick = () => {
+        if (!hologramShaderRef.current) return;
+        const now = performance.now();
+        const elapsedS = (now - hologramAnimStartRef.current) / 1000;
+        if (hologramAnimatingRef.current) {
+          const p = Math.max(0, Math.min(1, elapsedS / HOLOGRAM_ANIM_DURATION_S));
+          hologramProgressRef.current = p;
+          if (now - lastUiPush > 60 || p >= 1) {
+            lastUiPush = now;
+            setHologramProgress(p);
+          }
+          if (p >= 1) {
+            hologramAnimatingRef.current = false;
+          }
+        }
+        setHologramShaderState(hologramShaderRef.current, hologramProgressRef.current, elapsedS);
+      };
+      viewer.scene.preUpdate.addEventListener(tick);
+      hologramPreUpdateRef.current = tick;
+    };
+
+    // Reuse cached tileset if already loaded
+    if (hologramTilesetRef.current && hologramShaderRef.current) {
+      hologramTilesetRef.current.show = true;
+      setHologramStatus('ready');
+      setHologramError('');
+      startLoop();
+      return () => {
+        cancelled = true;
+        detachPreUpdate();
+      };
+    }
+
+    setHologramStatus('loading');
+    setHologramError('');
+    loadHologramBuildingsTileset(Cesium, {
+      ionTokenOverride: hologramTokenRef.current || undefined,
+      initialProgress: 0.0,
+    })
+      .then(({ tileset, shader, label }) => {
+        if (cancelled || !viewerRef.current || viewerRef.current.isDestroyed()) return;
+        viewerRef.current.scene.primitives.add(tileset);
+        hologramTilesetRef.current = tileset;
+        hologramShaderRef.current = shader;
+        setHologramProviderLabel(label);
+        setHologramStatus('ready');
+        startLoop();
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setHologramStatus('error');
+        const msg = err?.message || String(err);
+        setHologramError(
+          msg.includes('401') || msg.toLowerCase().includes('token') || msg.toLowerCase().includes('authorized')
+            ? 'Cesium Ion token required for OSM 3D Buildings. Add VITE_CESIUM_ION_TOKEN in .env (free at ion.cesium.com/tokens) or paste below.'
+            : `Could not load 3D buildings: ${msg}`
+        );
+      });
+
+    return () => {
+      cancelled = true;
+      detachPreUpdate();
+    };
+  }, [hologramRetrySeq, loadState, showHologram]);
+
+  // Clean up hologram tileset on unmount
+  useEffect(() => {
+    return () => {
+      if (hologramTilesetRef.current && viewerRef.current && !viewerRef.current.isDestroyed()) {
+        viewerRef.current.scene.primitives.remove(hologramTilesetRef.current);
+      }
+      hologramTilesetRef.current = null;
+      hologramShaderRef.current = null;
+    };
+  }, []);
+
   // 15 real maritime & WAVEGUARD test ports
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -2283,6 +2411,19 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             title="Explore Top 7 Historical Megatsunamis on 3D Earth + launch OTP-protected First-Person View"
           >
             TSUNAMIS (7)
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHologram((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showHologram
+                ? 'bg-[#00E5FF] text-[#021120] border-[#7DF3FF] shadow-[0_0_16px_-3px_rgba(0,229,255,0.85)]'
+                : 'bg-[#040B18]/95 text-cyan-200 border-cyan-400/50 hover:border-cyan-300'
+            )}
+            title="Toggle real-world 3D Hologram Buildings with GPU particle-morphing assembly"
+          >
+            HOLOGRAM {showHologram ? 'ON' : 'OFF'}
           </button>
           <button
             type="button"
@@ -2832,8 +2973,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </div>
       )}
 
-      {/* Left-Side Separate Global Ocean Modes, Megatsunamis, WAVEGUARD Buoy Sim, Element Inspector & Selected Port Card */}
-      {(showOceanModes || showTsunamis || showBuoySim || (showPorts && selectedPort) || selectedElement) && (
+      {/* Left-Side Separate Global Ocean Modes, Megatsunamis, Hologram Buildings, WAVEGUARD Buoy Sim, Element Inspector & Selected Port Card */}
+      {(showOceanModes || showTsunamis || showHologram || showBuoySim || (showPorts && selectedPort) || selectedElement) && (
         <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
@@ -2929,6 +3070,113 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     />
                   </button>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* Separate Panel: Real-World 3D Hologram Buildings (GPU CustomShader particle morph) */}
+          {showHologram && (
+            <div className="rounded-xl bg-[#040B18] border border-cyan-400/65 p-2.5 text-[10px] font-mono shadow-2xl space-y-2 max-w-[340px]">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[8.5px] font-bold uppercase tracking-wider text-cyan-300">
+                    3D Hologram Buildings • GPU CustomShader
+                  </div>
+                  <div className="text-[9px] text-slate-300">
+                    {hologramStatus === 'loading' && 'Loading real-world 3D tileset…'}
+                    {hologramStatus === 'ready' && (hologramProviderLabel || 'Cesium OSM Buildings')}
+                    {hologramStatus === 'error' && 'Access token required'}
+                    {hologramStatus === 'idle' && 'Standby'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHologram(false)}
+                  className="rounded border border-slate-700 bg-[#091529] px-1.5 py-0.5 text-[8.5px] text-slate-300 hover:border-cyan-400"
+                >
+                  OFF
+                </button>
+              </div>
+
+              {hologramStatus === 'error' ? (
+                <div className="space-y-1.5 text-[8.5px]">
+                  <p className="text-amber-300 leading-snug">{hologramError}</p>
+                  <div className="flex gap-1">
+                    <input
+                      type="password"
+                      placeholder="Paste free Cesium Ion token (session only)"
+                      value={hologramTokenInput}
+                      onChange={(e) => {
+                        hologramTokenRef.current = e.target.value;
+                        setHologramTokenInput(e.target.value);
+                      }}
+                      className="flex-1 rounded bg-[#091529] border border-slate-700 px-1.5 py-1 text-[9px] text-white focus:border-cyan-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setHologramRetrySeq((n) => n + 1)}
+                      className="rounded bg-cyan-500 px-2 py-1 text-[9px] font-bold text-[#021120]"
+                    >
+                      LOAD
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <label className="flex items-center gap-2 text-[8.5px] text-slate-300">
+                    <span className="shrink-0 text-slate-400">MORPH</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={hologramProgress}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        hologramAnimatingRef.current = false;
+                        hologramProgressRef.current = v;
+                        setHologramProgress(v);
+                        if (hologramShaderRef.current) {
+                          setHologramShaderState(hologramShaderRef.current, v, performance.now() / 1000);
+                        }
+                      }}
+                      className="flex-1 accent-cyan-400 h-1.5 cursor-pointer"
+                    />
+                    <span className="w-9 text-right font-bold text-primary">
+                      {Math.round(hologramProgress * 100)}%
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hologramProgressRef.current = 0;
+                        hologramAnimStartRef.current = performance.now();
+                        hologramAnimatingRef.current = true;
+                        setHologramProgress(0);
+                      }}
+                      className="flex-1 rounded bg-primary text-[#030A14] py-1 text-[9px] font-bold hover:opacity-90"
+                      title={`Replay 0% → 100% GPU morph over ${HOLOGRAM_ANIM_DURATION_S}s`}
+                    >
+                      REPLAY ({HOLOGRAM_ANIM_DURATION_S}s)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lat = targetLat ?? 13.0827;
+                        const lon = targetLng ?? 80.2707;
+                        flyToFixed(lat, lon, 1650, 2.0);
+                      }}
+                      className="rounded border border-cyan-400/50 bg-[#091529] px-2 py-1 text-[9px] font-bold text-cyan-200 hover:border-cyan-300"
+                      title="Zoom straight down to city skyline level to watch 3D buildings assemble"
+                    >
+                      CITY VIEW
+                    </button>
+                  </div>
+                  <div className="text-[8px] text-slate-400">
+                    Scatter {HOLOGRAM_SCATTER_RADIUS}m • Rise {Math.abs(HOLOGRAM_VERTICAL_OFFSET)}m • GPU CustomShader (no PointPrimitiveCollection)
+                  </div>
+                </>
               )}
             </div>
           )}
