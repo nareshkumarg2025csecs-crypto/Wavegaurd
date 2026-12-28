@@ -1,8 +1,8 @@
-const CACHE_NAME = 'waveguard-pwa-v1';
+const CACHE_NAME = 'waveguard-pwa-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/manifest.webmanifest', '/favicon.svg'])).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/manifest.webmanifest', '/favicon.png', '/apple-touch-icon.png'])).catch(() => {})
   );
   self.skipWaiting();
 });

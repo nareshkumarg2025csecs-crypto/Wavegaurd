@@ -2436,6 +2436,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                         if (!next) {
                           setSelectedVessel(null);
                           setVesselTrackPts([]);
+                          setShowFleet(false);
+                          setSelectedElement(null);
                         }
                         return next;
                       });

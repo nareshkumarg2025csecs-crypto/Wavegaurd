@@ -483,7 +483,7 @@ export const OceanDataPage: React.FC = () => {
           defaultShowOceanPanel={false}
           defaultShowPorts
           defaultShowWaveSim
-          defaultShowFleet
+          defaultShowFleet={false}
           activePortIds={activePortIds}
           onTogglePortId={togglePortId}
           focusPortRequest={focusPortRequest}
