@@ -37,6 +37,14 @@ GLOBAL_CORRIDORS: list[dict[str, Any]] = [
     {"id": "panama", "name": "Panama Canal", "bbox": (7.0, -82.0, 11.0, -78.0), "center": (9.10, -79.70)},
     {"id": "capetown", "name": "Cape Town / S. Africa", "bbox": (-36.0, 16.0, -31.0, 21.0), "center": (-33.90, 18.42)},
     {"id": "santos", "name": "Santos / Brazil", "bbox": (-26.0, -49.0, -22.0, -42.0), "center": (-23.98, -46.30)},
+    {"id": "hawaii", "name": "Hawaii / Central Pacific", "bbox": (18.0, -161.0, 23.0, -154.0), "center": (21.29, -157.86)},
+    {"id": "philippines", "name": "Manila / South China Sea", "bbox": (12.0, 118.0, 17.0, 123.0), "center": (14.58, 120.94)},
+    {"id": "indonesia", "name": "Java Sea / Jakarta", "bbox": (-8.0, 105.0, -4.0, 113.0), "center": (-6.08, 106.88)},
+    {"id": "auckland", "name": "Auckland / S. Pacific", "bbox": (-38.5, 172.0, -34.5, 177.0), "center": (-36.83, 174.77)},
+    {"id": "caribbean", "name": "Caribbean / Miami", "bbox": (22.0, -83.0, 27.0, -77.0), "center": (25.77, -80.13)},
+    {"id": "gibraltar", "name": "Gibraltar / Atlantic Gate", "bbox": (34.0, -8.5, 38.0, -3.0), "center": (36.12, -5.35)},
+    {"id": "canary", "name": "Canary Islands / Atlantic", "bbox": (26.5, -18.5, 29.5, -13.0), "center": (28.13, -15.42)},
+    {"id": "alaska", "name": "Vancouver / N. Pacific", "bbox": (47.0, -126.0, 51.0, -122.0), "center": (49.29, -123.12)},
 ]
 
 SHIP_TYPE_LABELS = {

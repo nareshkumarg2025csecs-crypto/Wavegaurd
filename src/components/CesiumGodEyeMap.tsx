@@ -320,6 +320,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [aisMovingOnly, setAisMovingOnly] = useState(false);
   const [aisShowBoxes, setAisShowBoxes] = useState(true);
   const [aisShowLabels, setAisShowLabels] = useState(true);
+  const [aisShowVectors, setAisShowVectors] = useState(true);
   const [aisAutoRefresh, setAisAutoRefresh] = useState(true);
   const [aisRegion, setAisRegion] = useState<string>('world');
   const [aisData, setAisData] = useState<LiveAisPayload | null>(null);
@@ -1302,7 +1303,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       try {
         const q = regionDef?.bbox
           ? `bbox=${encodeURIComponent(regionDef.bbox)}&max_age=2h&moving_only=${moveOnly}&limit=1200`
-          : `mode=world&max_age=2h&moving_only=${moveOnly}&limit=1000`;
+          : `mode=world&max_age=2h&moving_only=${moveOnly}&limit=1350`;
         const [vResp, sResp] = await Promise.all([
           fetch(`${OCEAN_API_BASE}/api/ocean/vessels/live?${q}`),
           fetch(`${OCEAN_API_BASE}/api/ocean/vessels/stats`).catch(() => null),
@@ -1340,7 +1341,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [aisAutoRefresh, fetchLiveShips, showGlobalShips]);
 
-  // Render crisp God's Eye View BLUE BOX markers for all live global ships
+  // Render crisp God's Eye View BLUE/WHITE corner-bracket reticles, orbital callsigns & COG heading vectors
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
@@ -1353,6 +1354,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
     const ds = new Cesium.CustomDataSource('waveguard-global-ais');
     const selMmsi = selectedVessel?.mmsi ?? null;
+    // Promote top 2 fastest moving vessels per corridor to orbital callsign tags (matching God's Eye View space look)
+    const regionCallsignCount = new Map<string, number>();
 
     for (const v of aisData.vessels) {
       if (aisMovingOnly && !v.moving) continue;
@@ -1361,36 +1364,70 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       const iconState = isSel ? 'selected' : v.moving ? 'moving' : 'moored';
       const iconUrl = getBlueBoxIcon(iconState, heading, aisShowBoxes);
 
+      let isOrbitalTag = false;
+      if (v.moving && !isSel) {
+        const seenInRegion = regionCallsignCount.get(v.region) ?? 0;
+        if (seenInRegion < 2) {
+          isOrbitalTag = true;
+          regionCallsignCount.set(v.region, seenInRegion + 1);
+        }
+      }
+
+      // Forward heading vector derived strictly from real COG/heading & SOG
+      let vectorPos: any = undefined;
+      if (aisShowVectors && v.moving && heading !== null && v.sog !== null && v.sog > 0.5) {
+        const rad = (heading * Math.PI) / 180;
+        const lenDeg = Math.min(1.6, Math.max(0.18, v.sog * 0.045));
+        const cosLat = Math.max(0.25, Math.cos((v.lat * Math.PI) / 180));
+        const endLat = Math.max(-85, Math.min(85, v.lat + Math.cos(rad) * lenDeg));
+        const endLon = v.lon + (Math.sin(rad) * lenDeg) / cosLat;
+        vectorPos = Cesium.Cartesian3.fromDegreesArrayHeights([v.lon, v.lat, 65, endLon, endLat, 65]);
+      }
+
       ds.entities.add({
         id: `ais-${v.mmsi}`,
         position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, isSel ? 95 : v.moving ? 65 : 40),
         properties: { aisMmsi: v.mmsi },
         billboard: {
           image: iconUrl,
-          width: isSel ? 34 : v.moving ? 20 : 13,
-          height: isSel ? 34 : v.moving ? 20 : 13,
+          width: isSel ? 36 : v.moving ? 20 : 13,
+          height: isSel ? 36 : v.moving ? 20 : 13,
           verticalOrigin: Cesium.VerticalOrigin.CENTER,
           horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          scaleByDistance: new Cesium.NearFarScalar(50000, isSel ? 1.15 : 1.05, 22000000, isSel ? 0.9 : 0.42),
+          scaleByDistance: new Cesium.NearFarScalar(50000, isSel ? 1.15 : 1.05, 22000000, isSel ? 0.95 : 0.52),
         },
+        polyline: vectorPos
+          ? {
+              positions: vectorPos,
+              width: isSel ? 2.4 : 1.35,
+              material: Cesium.Color.fromCssColorString(isSel ? '#00E5FF' : '#7DF3FF').withAlpha(isSel ? 0.95 : 0.58),
+            }
+          : undefined,
         label:
           aisShowLabels || isSel
             ? {
                 text: isSel
                   ? `▣ ${v.name}${v.sog != null ? ` • ${v.sog.toFixed(1)}kt` : ''}`
+                  : isOrbitalTag
+                  ? `${v.name.slice(0, 14)}${v.sog != null ? ` ${v.sog.toFixed(0)}kt` : ''}`
                   : `${v.name}${v.sog != null && v.moving ? ` ${v.sog.toFixed(0)}kt` : ''}`,
-                font: isSel ? '700 10.5px "JetBrains Mono", monospace' : '600 9px "JetBrains Mono", monospace',
-                fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : '#7DF3FF'),
+                font: isSel
+                  ? '700 10.5px "JetBrains Mono", monospace'
+                  : isOrbitalTag
+                  ? '700 9px "JetBrains Mono", monospace'
+                  : '600 8.5px "JetBrains Mono", monospace',
+                fillColor: Cesium.Color.fromCssColorString(isSel ? '#FFFFFF' : isOrbitalTag ? '#E0F7FF' : '#7DF3FF'),
                 showBackground: true,
-                backgroundColor: Cesium.Color.fromCssColorString(isSel ? '#00365A' : '#021226').withAlpha(0.9),
-                backgroundPadding: new Cesium.Cartesian2(5, 2.5),
-                pixelOffset: new Cesium.Cartesian2(0, isSel ? -22 : -14),
+                backgroundColor: Cesium.Color.fromCssColorString(isSel ? '#00365A' : '#021226').withAlpha(isOrbitalTag ? 0.78 : 0.88),
+                backgroundPadding: new Cesium.Cartesian2(4.5, 2),
+                pixelOffset: new Cesium.Cartesian2(isOrbitalTag ? 12 : 0, isSel ? -22 : isOrbitalTag ? -10 : -14),
+                horizontalOrigin: isOrbitalTag ? Cesium.HorizontalOrigin.LEFT : Cesium.HorizontalOrigin.CENTER,
                 verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                distanceDisplayCondition: isSel
+                distanceDisplayCondition: isSel || isOrbitalTag
                   ? new Cesium.DistanceDisplayCondition(0, 28000000)
-                  : new Cesium.DistanceDisplayCondition(0, 950000),
+                  : new Cesium.DistanceDisplayCondition(0, 1100000),
               }
             : undefined,
       });
@@ -1398,9 +1435,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
     viewer.dataSources.add(ds);
     liveShipsDsRef.current = ds;
-  }, [aisData, aisMovingOnly, aisShowBoxes, aisShowLabels, loadState, selectedVessel, showGlobalShips]);
+  }, [aisData, aisMovingOnly, aisShowBoxes, aisShowLabels, aisShowVectors, loadState, selectedVessel, showGlobalShips]);
 
-  // Render real live AIS wake/track polyline behind the selected ship
+  // Render real live AIS wake/track polyline (blue) + projected forward course arc (red) for selected ship
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
@@ -1409,29 +1446,61 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       viewer.dataSources.remove(shipTrackDsRef.current, true);
       shipTrackDsRef.current = null;
     }
-    if (!showGlobalShips || vesselTrackPts.length < 2) return;
+    if (!showGlobalShips) return;
+    const hasTrack = vesselTrackPts.length >= 2;
+    const selHeading = selectedVessel ? selectedVessel.heading ?? selectedVessel.cog ?? null : null;
+    const hasProj = Boolean(selectedVessel && selectedVessel.moving && selHeading !== null);
+    if (!hasTrack && !hasProj) return;
 
     const ds = new Cesium.CustomDataSource('waveguard-ais-track');
-    const flat: number[] = [];
-    for (const pt of vesselTrackPts) {
-      if (Number.isFinite(pt.lon) && Number.isFinite(pt.lat)) flat.push(pt.lon, pt.lat, 50);
+    if (hasTrack) {
+      const flat: number[] = [];
+      for (const pt of vesselTrackPts) {
+        if (Number.isFinite(pt.lon) && Number.isFinite(pt.lat)) flat.push(pt.lon, pt.lat, 50);
+      }
+      if (flat.length >= 6) {
+        ds.entities.add({
+          id: 'ais-selected-track',
+          polyline: {
+            positions: Cesium.Cartesian3.fromDegreesArrayHeights(flat),
+            width: 2.8,
+            material: new Cesium.PolylineGlowMaterialProperty({
+              glowPower: 0.35,
+              color: Cesium.Color.fromCssColorString('#00B8FF'),
+            }),
+          },
+        });
+      }
     }
-    if (flat.length >= 6) {
+    // Red projected course arc (clearly derived from real COG/heading — NOT an observed future point)
+    if (hasProj && selectedVessel && selHeading !== null) {
+      const rad = (selHeading * Math.PI) / 180;
+      const cosLat = Math.max(0.25, Math.cos((selectedVessel.lat * Math.PI) / 180));
+      const stepCount = 12;
+      const totalDeg = Math.min(24, Math.max(4, (selectedVessel.sog ?? 10) * 0.65));
+      const arc: number[] = [];
+      for (let i = 0; i <= stepCount; i++) {
+        const f = i / stepCount;
+        const pLat = Math.max(-85, Math.min(85, selectedVessel.lat + Math.cos(rad) * totalDeg * f));
+        const pLon = selectedVessel.lon + ((Math.sin(rad) * totalDeg * f) / cosLat);
+        const arcAlt = 80 + Math.sin(f * Math.PI) * 140000 * Math.min(1, totalDeg / 18);
+        arc.push(pLon, pLat, arcAlt);
+      }
       ds.entities.add({
-        id: 'ais-selected-track',
+        id: 'ais-selected-projected-arc',
         polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArrayHeights(flat),
-          width: 2.8,
+          positions: Cesium.Cartesian3.fromDegreesArrayHeights(arc),
+          width: 2.2,
           material: new Cesium.PolylineGlowMaterialProperty({
-            glowPower: 0.35,
-            color: Cesium.Color.fromCssColorString('#00B8FF'),
+            glowPower: 0.28,
+            color: Cesium.Color.fromCssColorString('#EF4444'),
           }),
         },
       });
     }
     viewer.dataSources.add(ds);
     shipTrackDsRef.current = ds;
-  }, [loadState, showGlobalShips, vesselTrackPts]);
+  }, [loadState, selectedVessel, showGlobalShips, vesselTrackPts]);
 
   const handleLoadVesselTrack = useCallback(async (vessel: LiveAisVessel) => {
     setVesselTrackLoading(true);
@@ -2399,6 +2468,10 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                   <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
                     <span>Ship Name &amp; Speed Labels</span>
                     <input type="checkbox" checked={aisShowLabels} onChange={(e) => setAisShowLabels(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                  </label>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                    <span>Heading Vectors (COG / SOG)</span>
+                    <input type="checkbox" checked={aisShowVectors} onChange={(e) => setAisShowVectors(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
                   </label>
                   <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
                     <span>Auto-Refresh (60s)</span>

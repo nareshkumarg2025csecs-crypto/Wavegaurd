@@ -156,11 +156,9 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
     };
   }, [activePortIds, refreshTick]);
 
+  // Sort turned-ON ports in the same order as the switch grid for clean visual alignment
   const activePorts = useMemo(
-    () =>
-      activePortIds
-        .map((id) => MARITIME_PORTS.find((p) => p.id === id))
-        .filter((p): p is MaritimePort => Boolean(p)),
+    () => MARITIME_PORTS.filter((p) => activePortIds.includes(p.id)),
     [activePortIds]
   );
 
@@ -456,23 +454,50 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                   ))}
                 </div>
               </div>
-              <div className="h-[250px] w-full">
+              <div className="h-[275px] w-full outline-none [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={barData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(56,189,248,0.12)" />
-                    <XAxis dataKey="code" tick={{ fill: '#E2E8F0', fontSize: 10 }} />
-                    <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} unit={` ${metricMeta[metric].unit}`} />
+                  <BarChart
+                    data={barData}
+                    accessibilityLayer={false}
+                    barCategoryGap={activePorts.length > 8 ? '16%' : '24%'}
+                    margin={{ top: 12, right: 14, left: 2, bottom: activePorts.length > 6 ? 26 : 8 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(56,189,248,0.12)" vertical={false} />
+                    <XAxis
+                      dataKey="code"
+                      interval={0}
+                      angle={activePorts.length > 6 ? -38 : 0}
+                      textAnchor={activePorts.length > 6 ? 'end' : 'middle'}
+                      height={activePorts.length > 6 ? 50 : 28}
+                      tickMargin={6}
+                      tick={{ fill: '#E2E8F0', fontSize: activePorts.length > 10 ? 9.5 : 10.5, fontFamily: 'JetBrains Mono, monospace' }}
+                      axisLine={{ stroke: 'rgba(148,163,184,0.35)' }}
+                      tickLine={{ stroke: 'rgba(148,163,184,0.35)' }}
+                    />
+                    <YAxis
+                      width={52}
+                      tick={{ fill: '#94A3B8', fontSize: 10 }}
+                      unit={` ${metricMeta[metric].unit}`}
+                      axisLine={{ stroke: 'rgba(148,163,184,0.35)' }}
+                    />
                     <Tooltip
+                      cursor={{ fill: 'rgba(0,229,255,0.08)' }}
                       contentStyle={{
                         backgroundColor: '#07111F',
-                        border: '1px solid rgba(56,189,248,0.35)',
+                        border: '1px solid rgba(56,189,248,0.45)',
                         borderRadius: 10,
                         fontSize: 11,
                       }}
+                      formatter={(val: unknown, _name: unknown, item: { payload?: { name?: string; missing?: boolean } }) =>
+                        item?.payload?.missing || val == null
+                          ? ['No marine data (inland/estuary cell)', item?.payload?.name || 'Port']
+                          : [`${val} ${metricMeta[metric].unit}`, item?.payload?.name || metricMeta[metric].label]
+                      }
                     />
                     <Bar
                       dataKey="value"
                       name={`${metricMeta[metric].label} (${metricMeta[metric].unit})`}
+                      maxBarSize={44}
                       radius={[6, 6, 0, 0]}
                       isAnimationActive
                       animationDuration={460}
@@ -485,6 +510,11 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {barData.some((d) => d.missing) && (
+                <p className="text-[10px] text-amber-300/90 font-mono">
+                  Note: {barData.filter((d) => d.missing).map((d) => d.code).join(', ')} returned no open-sea wave cell from Open-Meteo Marine (empty bar = missing data, never fake zero).
+                </p>
+              )}
             </div>
 
             {/* 48-Hour Multi-Port Wave Height Overlay Line Chart */}
@@ -499,9 +529,13 @@ export const MultiPortComparison: React.FC<MultiPortComparisonProps> = ({
                     : 'Compare 48-hour trends across every turned-ON port'}
                 </p>
               </div>
-              <div className="h-[250px] w-full">
+              <div className="h-[275px] w-full outline-none [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={lineData}>
+                  <LineChart
+                    data={lineData}
+                    accessibilityLayer={false}
+                    margin={{ top: 12, right: 14, left: 2, bottom: 8 }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(56,189,248,0.12)" />
                     <XAxis dataKey="time" tick={{ fill: '#94A3B8', fontSize: 10 }} minTickGap={26} />
                     <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} unit={` ${metricMeta[lineMetric].unit}`} />
