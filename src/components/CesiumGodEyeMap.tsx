@@ -296,12 +296,15 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [selectedVessel, setSelectedVessel] = useState<LiveAisVessel | null>(null);
   const [vesselTrackPts, setVesselTrackPts] = useState<AisTrackPoint[]>([]);
   const [vesselTrackLoading, setVesselTrackLoading] = useState(false);
-  const [showWaveSim, setShowWaveSim] = useState(defaultShowWaveSim);
+  const [showOceanModes, setShowOceanModes] = useState(defaultShowWaveSim);
+  const [showBuoySim, setShowBuoySim] = useState(false);
   const [showGlobalWater, setShowGlobalWater] = useState(true);
-  const [showWaveLines, setShowWaveLines] = useState(true);
-  const [waveCycleActive, setWaveCycleActive] = useState(false);
-  const [wavePreset, setWavePreset] = useState<WaveSimPreset>('live');
-  const [waveSimPlaying, setWaveSimPlaying] = useState(true);
+  const [waterIntensity, setWaterIntensity] = useState(1.25);
+  const [oceanMode, setOceanMode] = useState<WaveSimPreset>('live');
+  const [oceanPlaying, setOceanPlaying] = useState(true);
+  const [oceanCycleActive, setOceanCycleActive] = useState(false);
+  const [buoyPreset, setBuoyPreset] = useState<WaveSimPreset>('live');
+  const [buoyPlaying, setBuoyPlaying] = useState(true);
   const [selectedPort, setSelectedPort] = useState<MaritimePort | null>(
     defaultShowPorts ? MARITIME_PORTS[0] : null
   );
@@ -1739,7 +1742,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   }, [focusPortRequest, loadState, selectPort]);
 
   useEffect(() => {
-    if (!showPorts && !showWaveSim) return;
+    if (!showPorts && !showBuoySim && !showOceanModes) return;
     const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
     const lon = selectedPort?.lon ?? targetLng ?? 80.2966;
     let aborted = false;
@@ -1752,7 +1755,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     return () => {
       aborted = true;
     };
-  }, [selectedPort, showPorts, showWaveSim, targetLat, targetLng]);
+  }, [selectedPort, showBuoySim, showOceanModes, showPorts, targetLat, targetLng]);
 
   // Global animated Cesium Water material primitive (worldwide ocean ripples masked to 1:10m coastlines)
   useEffect(() => {
@@ -1773,7 +1776,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [loadState]);
 
-  // Sync global ocean Water material with all WAVE SIM modes, theme, PLAY/PAUSE & OCEAN WATER toggle
+  // Sync global ocean Water material with OCEAN MODES, theme, intensity, PLAY/PAUSE & WATER toggle
   useEffect(() => {
     const Cesium = cesiumRef.current;
     const primitive = waterPrimitiveRef.current;
@@ -1781,27 +1784,28 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     updateCesiumWaterSimulation(
       Cesium,
       primitive,
-      wavePreset,
+      oceanMode,
       layerMode,
-      waveSimPlaying,
+      oceanPlaying,
       showGlobalWater,
       portLiveWave?.significant_wave_height_m,
-      portLiveWave?.wave_period_s
+      portLiveWave?.wave_period_s,
+      waterIntensity
     );
-  }, [layerMode, loadState, portLiveWave, showGlobalWater, wavePreset, waveSimPlaying]);
+  }, [layerMode, loadState, oceanMode, oceanPlaying, portLiveWave, showGlobalWater, waterIntensity]);
 
-  // Optional auto-cycle preview across CALM → MOD → ROUGH → EXTREME → SURGE (never bypasses TSUNAMI OTP)
+  // Optional auto-cycle preview across CALM → MOD → ROUGH → EXTREME → SURGE across the entire ocean
   useEffect(() => {
-    if (!waveCycleActive || !showWaveSim) return;
+    if (!oceanCycleActive || !showOceanModes) return;
     const order: WaveSimPreset[] = ['calm', 'moderate', 'rough', 'extreme', 'surge'];
     const timer = window.setInterval(() => {
-      setWavePreset((curr) => {
+      setOceanMode((curr) => {
         const idx = order.indexOf(curr);
         return order[(idx + 1) % order.length];
       });
-    }, 4000);
+    }, 3500);
     return () => window.clearInterval(timer);
-  }, [showWaveSim, waveCycleActive]);
+  }, [oceanCycleActive, showOceanModes]);
 
   // 15 real maritime & WAVEGUARD test ports
   useEffect(() => {
@@ -1852,7 +1856,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     portsDsRef.current = ds;
   }, [activePortIds, loadState, selectedPort, showPorts]);
 
-  // Live animated wave crest lines & buoy ring overlay (separate toggle from global ocean water)
+  // Separate WAVEGUARD Buoy data simulation overlay (crest lines, pulsing buoy ring & callout)
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
@@ -1861,13 +1865,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       viewer.dataSources.remove(waveSimDsRef.current, true);
       waveSimDsRef.current = null;
     }
-    if (!showWaveSim || !showWaveLines) return;
+    if (!showBuoySim) return;
 
     const centerLat = selectedPort?.lat ?? targetLat ?? 13.0844;
     const centerLon = (selectedPort?.lon ?? targetLng ?? 80.2966) + 0.14;
-    const hs = wavePreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.6 : WAVE_PRESETS[wavePreset].hs;
-    const tp = wavePreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[wavePreset].tp;
-    const dirDeg = wavePreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[wavePreset].dir;
+    const hs = buoyPreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.6 : WAVE_PRESETS[buoyPreset].hs;
+    const tp = buoyPreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[buoyPreset].tp;
+    const dirDeg = buoyPreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[buoyPreset].dir;
 
     const waveCol = Cesium.Color.fromCssColorString(waveHeightColor(hs));
     const rad = Cesium.Math.toRadians(dirDeg);
@@ -1885,7 +1889,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       ds.entities.add({
         polyline: {
           positions: new Cesium.CallbackProperty(() => {
-            if (waveSimPlaying) {
+            if (buoyPlaying) {
               const s = (performance.now() - t0) / 1000;
               pausedElapsedS = s;
               pausedPhase = s / Math.max(2.5, tp * 0.55);
@@ -1920,11 +1924,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 45),
       ellipse: {
         semiMinorAxis: new Cesium.CallbackProperty(() => {
-          if (waveSimPlaying) pausedElapsedS = (performance.now() - t0) / 1000;
+          if (buoyPlaying) pausedElapsedS = (performance.now() - t0) / 1000;
           return 1200 + hs * 650 + Math.sin((pausedElapsedS * Math.PI * 2) / tp) * hs * 480;
         }, false),
         semiMajorAxis: new Cesium.CallbackProperty(() => {
-          if (waveSimPlaying) pausedElapsedS = (performance.now() - t0) / 1000;
+          if (buoyPlaying) pausedElapsedS = (performance.now() - t0) / 1000;
           return 1200 + hs * 650 + Math.sin((pausedElapsedS * Math.PI * 2) / tp) * hs * 480;
         }, false),
         material: waveCol.withAlpha(0.18),
@@ -1934,7 +1938,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         height: 30,
       },
       label: {
-        text: `WAVEGUARD BUOY\n${wavePreset === 'live' ? 'LIVE' : 'SIM'} Hs ${hs.toFixed(2)}m • Tp ${tp.toFixed(1)}s • ${dirDeg}°`,
+        text: `WAVEGUARD BUOY\n${buoyPreset === 'live' ? 'LIVE' : 'SIM'} Hs ${hs.toFixed(2)}m • Tp ${tp.toFixed(1)}s • ${dirDeg}°`,
         font: '700 10px Inter, sans-serif',
         fillColor: Cesium.Color.WHITE,
         showBackground: true,
@@ -1949,7 +1953,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
     viewer.dataSources.add(ds);
     waveSimDsRef.current = ds;
-  }, [loadState, portLiveWave, selectedPort, showWaveLines, showWaveSim, targetLat, targetLng, wavePreset, waveSimPlaying]);
+  }, [buoyPlaying, buoyPreset, loadState, portLiveWave, selectedPort, showBuoySim, targetLat, targetLng]);
 
   const toggleOceanLayer = useCallback(
     (def: OceanTileLayerDef) => {
@@ -2087,8 +2091,19 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setShowOceanModes((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
+              showOceanModes ? 'bg-primary text-[#030A14] border-primary' : 'bg-[#040B18]/95 text-sky-200 border-primary/40 hover:border-primary'
+            )}
+            title="Global animated ocean surface sea-state modes (separate from WAVEGUARD Buoy)"
+          >
+            OCEAN MODES
+          </button>
+          <button
+            type="button"
             onClick={() => {
-              setShowWaveSim((v) => {
+              setShowBuoySim((v) => {
                 const next = !v;
                 if (next) {
                   const lat = selectedPort?.lat ?? targetLat ?? 13.0844;
@@ -2100,10 +2115,11 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             }}
             className={cn(
               'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-mono font-bold transition-colors shadow-lg',
-              showWaveSim ? 'bg-primary text-[#030A14] border-primary' : 'bg-[#040B18]/95 text-sky-200 border-primary/40 hover:border-primary'
+              showBuoySim ? 'bg-emerald-400 text-[#030A14] border-emerald-400' : 'bg-[#040B18]/95 text-emerald-200 border-emerald-400/40 hover:border-emerald-400'
             )}
+            title="Separate WAVEGUARD Buoy crest-line data simulation & 3D Digital Twin"
           >
-            WAVE SIM
+            BUOY SIM
           </button>
           <button
             type="button"
@@ -2653,8 +2669,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </div>
       )}
 
-      {/* Left-Side Live Wave Simulation, Element Inspector & Selected Port Card */}
-      {(showWaveSim || (showPorts && selectedPort) || selectedElement) && (
+      {/* Left-Side Separate Global Ocean Modes, WAVEGUARD Buoy Sim, Element Inspector & Selected Port Card */}
+      {(showOceanModes || showBuoySim || (showPorts && selectedPort) || selectedElement) && (
         <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
@@ -2754,44 +2770,31 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             </div>
           )}
 
-          {showWaveSim && (() => {
-            const activeHs = wavePreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.62 : WAVE_PRESETS[wavePreset].hs;
-            const activeTp = wavePreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[wavePreset].tp;
-            const activeDir = wavePreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[wavePreset].dir;
-            const wu = resolveWaterUniforms(wavePreset, layerMode, portLiveWave?.significant_wave_height_m, portLiveWave?.wave_period_s);
+          {/* Separate Panel 1: WAVEGUARD Buoy Data Simulation (harbor crest lines + 3D Twin + OTP Tsunami) */}
+          {showBuoySim && (() => {
+            const bHs = buoyPreset === 'live' ? portLiveWave?.significant_wave_height_m ?? 0.62 : WAVE_PRESETS[buoyPreset].hs;
+            const bTp = buoyPreset === 'live' ? Math.max(3, portLiveWave?.wave_period_s ?? 7.0) : WAVE_PRESETS[buoyPreset].tp;
+            const bDir = buoyPreset === 'live' ? portLiveWave?.wave_direction_deg ?? 100 : WAVE_PRESETS[buoyPreset].dir;
             return (
-              <div className="rounded-xl bg-[#040B18] border border-primary/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-2">
+              <div className="rounded-xl bg-[#040B18] border border-emerald-400/55 p-2.5 text-[10px] font-mono shadow-2xl space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-primary">
-                    WAVE SIM • {wavePreset === 'live' ? 'LIVE DATA' : `SIMULATED (${WAVE_PRESETS[wavePreset].label})`}
+                  <span className="font-bold text-emerald-300">
+                    BUOY SIM • {buoyPreset === 'live' ? 'LIVE DATA' : `SIM (${WAVE_PRESETS[buoyPreset].label})`}
                   </span>
                   <div className="flex items-center gap-1">
                     <a
-                      href={`/digital-twin.html?scenario=${wavePreset === 'extreme' ? 'EXTREME' : wavePreset === 'surge' ? 'STORM' : wavePreset === 'rough' ? 'ROUGH' : wavePreset === 'moderate' ? 'MODERATE' : wavePreset === 'calm' ? 'CALM' : 'NORMAL'}`}
+                      href={`/digital-twin.html?scenario=${buoyPreset === 'extreme' ? 'EXTREME' : buoyPreset === 'surge' ? 'STORM' : buoyPreset === 'rough' ? 'ROUGH' : buoyPreset === 'moderate' ? 'MODERATE' : buoyPreset === 'calm' ? 'CALM' : 'NORMAL'}`}
                       className="rounded bg-amber-500/20 border border-amber-400/55 px-1.5 py-0.5 text-[8.5px] font-bold text-amber-200 hover:bg-amber-500/35"
-                      title="Open Gerstner 3D Ocean Buoy Digital Twin with this wave condition"
+                      title="Open Gerstner 3D Ocean Buoy Digital Twin with this buoy scenario"
                     >
                       3D TWIN ↗
                     </a>
                     <button
                       type="button"
-                      onClick={() => setWaveCycleActive((v) => !v)}
-                      className={cn(
-                        'rounded border px-1.5 py-0.5 text-[8.5px] font-bold',
-                        waveCycleActive
-                          ? 'bg-teal-400 text-[#030A14] border-teal-300'
-                          : 'bg-teal-500/15 border-teal-400/45 text-teal-200 hover:bg-teal-500/30'
-                      )}
-                      title="Auto-preview CALM → MOD → ROUGH → EXTREME → SURGE across the global ocean"
+                      onClick={() => setBuoyPlaying((v) => !v)}
+                      className="rounded bg-emerald-500/20 border border-emerald-400/45 px-1.5 py-0.5 text-[9px] font-bold text-emerald-200"
                     >
-                      {waveCycleActive ? 'STOP' : 'CYCLE'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWaveSimPlaying((v) => !v)}
-                      className="rounded bg-primary/20 border border-primary/45 px-1.5 py-0.5 text-[9px] font-bold text-primary"
-                    >
-                      {waveSimPlaying ? 'PAUSE' : 'PLAY'}
+                      {buoyPlaying ? 'PAUSE' : 'PLAY'}
                     </button>
                   </div>
                 </div>
@@ -2800,15 +2803,12 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     <button
                       key={k}
                       type="button"
-                      onClick={() => {
-                        setWaveCycleActive(false);
-                        setWavePreset(k);
-                      }}
+                      onClick={() => setBuoyPreset(k)}
                       className={cn(
                         'rounded px-1.5 py-0.5 text-[9px] font-bold border uppercase',
-                        wavePreset === k
-                          ? k === 'extreme' || k === 'surge' ? 'bg-danger text-white border-danger' : 'bg-primary text-[#030A14] border-primary'
-                          : 'bg-[#091529] text-slate-300 border-slate-700 hover:border-primary/45'
+                        buoyPreset === k
+                          ? k === 'extreme' || k === 'surge' ? 'bg-danger text-white border-danger' : 'bg-emerald-400 text-[#030A14] border-emerald-400'
+                          : 'bg-[#091529] text-slate-300 border-slate-700 hover:border-emerald-400/50'
                       )}
                     >
                       {k === 'live' ? 'LIVE' : WAVE_PRESETS[k].label}
@@ -2822,59 +2822,116 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
                     TSUNAMI 🔒
                   </a>
                 </div>
-                <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setShowGlobalWater((v) => !v)}
-                    className={cn(
-                      'flex-1 rounded px-1.5 py-0.5 text-[8.5px] font-bold border',
-                      showGlobalWater
-                        ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                        : 'bg-[#091529] border-slate-700 text-slate-400'
-                    )}
-                    title="Toggle global animated ocean surface independently"
-                  >
-                    OCEAN WATER: {showGlobalWater ? 'ON' : 'OFF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowWaveLines((v) => !v)}
-                    className={cn(
-                      'flex-1 rounded px-1.5 py-0.5 text-[8.5px] font-bold border',
-                      showWaveLines
-                        ? 'bg-teal-500/25 border-teal-400 text-teal-100'
-                        : 'bg-[#091529] border-slate-700 text-slate-400'
-                    )}
-                    title="Toggle local harbor wave-crest lines & buoy marker independently"
-                  >
-                    CREST LINES: {showWaveLines ? 'ON' : 'OFF'}
-                  </button>
+                <div className="text-[8.5px] text-slate-400">
+                  Harbor crest lines only: Hs <strong className="text-emerald-300">{bHs.toFixed(2)}m</strong> • Tp <strong className="text-sky-300">{bTp.toFixed(1)}s</strong> • Dir <strong className="text-teal-300">{Math.round(bDir)}°</strong>
                 </div>
-                <div className="grid grid-cols-6 gap-1 text-center text-[8px]">
-                  <div className="rounded bg-[#091529] py-0.5">
-                    <div className="text-slate-400">Hs</div>
-                    <div className="text-primary font-bold">{activeHs.toFixed(1)}m</div>
+              </div>
+            );
+          })()}
+
+          {/* Separate Panel 2: Global Realistic Ocean Modes (drives the ENTIRE world's ocean water) */}
+          {showOceanModes && (() => {
+            const wu = resolveWaterUniforms(
+              oceanMode,
+              layerMode,
+              portLiveWave?.significant_wave_height_m,
+              portLiveWave?.wave_period_s,
+              waterIntensity
+            );
+            return (
+              <div className="rounded-xl bg-[#040B18] border border-primary/55 p-2.5 text-[10px] font-mono shadow-2xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-primary">
+                    OCEAN MODES • {oceanMode === 'live' ? 'LIVE' : `SIM (${WAVE_PRESETS[oceanMode].label})`}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setOceanCycleActive((v) => !v)}
+                      className={cn(
+                        'rounded border px-1.5 py-0.5 text-[8.5px] font-bold',
+                        oceanCycleActive
+                          ? 'bg-teal-400 text-[#030A14] border-teal-300'
+                          : 'bg-teal-500/15 border-teal-400/45 text-teal-200 hover:bg-teal-500/30'
+                      )}
+                      title="Auto-preview CALM → MOD → ROUGH → EXTREME → SURGE across the entire global ocean"
+                    >
+                      {oceanCycleActive ? 'STOP' : 'CYCLE'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOceanPlaying((v) => !v)}
+                      className="rounded bg-primary/20 border border-primary/45 px-1.5 py-0.5 text-[9px] font-bold text-primary"
+                    >
+                      {oceanPlaying ? 'PAUSE' : 'PLAY'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowGlobalWater((v) => !v)}
+                      className={cn(
+                        'rounded border px-1.5 py-0.5 text-[8.5px] font-bold',
+                        showGlobalWater
+                          ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                          : 'bg-[#091529] border-slate-700 text-slate-400'
+                      )}
+                    >
+                      {showGlobalWater ? 'ON' : 'OFF'}
+                    </button>
                   </div>
-                  <div className="rounded bg-[#091529] py-0.5">
-                    <div className="text-slate-400">Tp</div>
-                    <div className="text-sky-300 font-bold">{activeTp.toFixed(1)}s</div>
-                  </div>
-                  <div className="rounded bg-[#091529] py-0.5">
-                    <div className="text-slate-400">DIR</div>
-                    <div className="text-teal-300 font-bold">{Math.round(activeDir)}°</div>
-                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(['live', 'calm', 'moderate', 'rough', 'extreme', 'surge'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        setOceanCycleActive(false);
+                        setOceanMode(k);
+                      }}
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[9px] font-bold border uppercase',
+                        oceanMode === k
+                          ? k === 'extreme' || k === 'surge' ? 'bg-danger text-white border-danger' : 'bg-primary text-[#030A14] border-primary'
+                          : 'bg-[#091529] text-slate-300 border-slate-700 hover:border-primary/45'
+                      )}
+                    >
+                      {k === 'live' ? 'LIVE' : WAVE_PRESETS[k].label}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 text-[8.5px] text-slate-300">
+                  <span className="shrink-0 text-slate-400">INTENSITY</span>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={2.0}
+                    step={0.1}
+                    value={waterIntensity}
+                    onChange={(e) => setWaterIntensity(Number(e.target.value))}
+                    className="flex-1 accent-cyan-400 h-1.5 cursor-pointer"
+                  />
+                  <span className="w-8 text-right font-bold text-primary">{waterIntensity.toFixed(1)}×</span>
+                </label>
+                <div className="grid grid-cols-4 gap-1 text-center text-[8px]">
                   <div className="rounded bg-[#091529] py-0.5">
                     <div className="text-slate-400">AMP</div>
                     <div className="text-amber-300 font-bold">{wu.amplitude.toFixed(1)}</div>
                   </div>
                   <div className="rounded bg-[#091529] py-0.5">
-                    <div className="text-slate-400">SPD</div>
-                    <div className="text-slate-200 font-bold">{(waveSimPlaying ? wu.animationSpeed : 0).toFixed(3)}</div>
+                    <div className="text-slate-400">SPEED</div>
+                    <div className="text-sky-300 font-bold">{(oceanPlaying ? wu.animationSpeed : 0).toFixed(3)}</div>
                   </div>
                   <div className="rounded bg-[#091529] py-0.5">
-                    <div className="text-slate-400">FRQ</div>
-                    <div className="text-slate-200 font-bold">{(wu.frequency / 1000).toFixed(0)}k</div>
+                    <div className="text-slate-400">SWELL</div>
+                    <div className="text-teal-300 font-bold">{(wu.frequency / 1000).toFixed(1)}k</div>
                   </div>
+                  <div className="rounded bg-[#091529] py-0.5">
+                    <div className="text-slate-400">SPEC</div>
+                    <div className="text-primary font-bold">{Math.round(wu.specularIntensity * 100)}%</div>
+                  </div>
+                </div>
+                <div className="text-[8px] text-slate-400">
+                  Global {layerMode.toUpperCase()}-matched water surface • Separate from WAVEGUARD Buoy & Ocean Data layers
                 </div>
               </div>
             );

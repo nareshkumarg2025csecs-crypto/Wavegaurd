@@ -4,18 +4,20 @@
  * (-180..180 lon, -85..85 lat) masked to real 1:10m Natural Earth coastlines via the built-in
  * `specularMap` uniform (/ocean/world-water-mask.png — white = ocean, black = land).
  *
- * All WAVE SIM modes (LIVE / CALM / MOD / ROUGH / EXTREME / SURGE) drive the global ocean
- * material uniforms in place with zero rebuild or flicker.
+ * Each sea-state mode (LIVE / CALM / MOD / ROUGH / EXTREME / SURGE) updates `frequency`,
+ * `animationSpeed`, `amplitude`, `specularIntensity`, `fadeFactor`, and subtle map-matched
+ * ocean tint IN PLACE so waves remain visibly dramatic from harbor zoom out to ocean/globe
+ * scale while blending naturally with the active SAT / DARK / MAP imagery color.
  *
  * Zero external npm dependencies. All tuning parameters are exposed below.
  */
 
 // ─── Easy-to-tweak Global Wave Appearance Constants ───────────────────────────
-export const WATER_FREQUENCY = 18000.0; // Default wave density globally (try 8000–30000; higher = finer ripples)
-export const WATER_ANIMATION_SPEED = 0.012; // Default continuous motion speed (try 0.005–0.05)
-export const WATER_AMPLITUDE = 4.5; // Default light-catching ripple strength (try 2–20)
-export const WATER_SPECULAR_INTENSITY = 0.65; // Default sunlight glint on wave crests (0.0–1.0)
-export const WATER_FADE_FACTOR = 1.0; // Smoothly fades ripples at orbital altitude to prevent shimmer
+export const WATER_FREQUENCY = 15500.0; // Default wave density globally (5000 = huge swells, 24000 = fine ripples)
+export const WATER_ANIMATION_SPEED = 0.016; // Default continuous motion speed (0.005–0.08)
+export const WATER_AMPLITUDE = 6.0; // Default light-catching ripple strength (1.5–30)
+export const WATER_SPECULAR_INTENSITY = 0.68; // Default sunlight glint on wave crests (0.0–1.0)
+export const WATER_FADE_FACTOR = 0.25; // Lower = waves stay crisp & visible from higher altitude
 export const WATER_HEIGHT_M = 1.5; // Lift above ellipsoid 0 m to avoid z-fighting (below 35–95 m markers)
 
 // 4096×2048 equirectangular ocean mask rasterized from Natural Earth 1:10m land polygons
@@ -36,58 +38,71 @@ export type WaterLayerTheme = 'satellite' | 'dark' | 'streets';
 export type WaterSimMode = 'live' | 'calm' | 'moderate' | 'rough' | 'extreme' | 'surge';
 
 export interface WaterModeParams {
+  label: string;
   frequency: number;
   animationSpeed: number;
   amplitude: number;
   specularIntensity: number;
-  /** RGB tint + alpha overlay multiplier applied over the active globe theme color */
+  fadeFactor: number;
+  /** RGB tint + alpha matched to Esri satellite ocean color (low alpha = gels with map) */
   satColor: [number, number, number, number];
 }
 
 // Subtle translucent tints matched to each base imagery provider's natural ocean color
 // so the globe's own ocean hues & coastal bathymetry show right through without harsh seams.
 export const WATER_COLOR_RGBA: Record<WaterLayerTheme, [number, number, number, number]> = {
-  satellite: [0.03, 0.14, 0.24, 0.22], // Esri World Imagery deep navy ocean
-  dark: [0.03, 0.07, 0.12, 0.24], // CARTO Dark Matter abyssal slate-blue
-  streets: [0.45, 0.66, 0.80, 0.22], // OpenStreetMap cartographic water blue
+  satellite: [0.03, 0.15, 0.25, 0.18], // Esri World Imagery deep navy-teal ocean
+  dark: [0.03, 0.06, 0.11, 0.20], // CARTO Dark Matter abyssal slate
+  streets: [0.44, 0.66, 0.80, 0.18], // OpenStreetMap cartographic water blue
 };
 
-// Tuned sea-state profiles driving the entire global ocean surface in real time.
+// Wide, physically distinct sea-state profiles driving the ENTIRE global ocean surface.
+// Lower `fadeFactor` keeps waves visibly alive at regional / ocean / globe altitudes.
 export const WATER_SIM_PROFILES: Record<Exclude<WaterSimMode, 'live'>, WaterModeParams> = {
   calm: {
-    frequency: 22000.0,
-    animationSpeed: 0.006,
-    amplitude: 2.6,
-    specularIntensity: 0.50,
-    satColor: [0.03, 0.15, 0.25, 0.18],
+    label: 'CALM',
+    frequency: 24000.0,
+    animationSpeed: 0.005,
+    amplitude: 1.8,
+    specularIntensity: 0.38,
+    fadeFactor: 0.55,
+    satColor: [0.03, 0.16, 0.26, 0.14], // Glassy serene map-matched water
   },
   moderate: {
-    frequency: 16500.0,
-    animationSpeed: 0.015,
+    label: 'MOD',
+    frequency: 15500.0,
+    animationSpeed: 0.016,
     amplitude: 5.5,
-    specularIntensity: 0.70,
-    satColor: [0.03, 0.16, 0.28, 0.24],
+    specularIntensity: 0.68,
+    fadeFactor: 0.28,
+    satColor: [0.03, 0.16, 0.28, 0.20], // Crisp rolling swells
   },
   rough: {
-    frequency: 13500.0,
-    animationSpeed: 0.024,
-    amplitude: 8.5,
-    specularIntensity: 0.85,
-    satColor: [0.03, 0.14, 0.26, 0.30],
+    label: 'ROUGH',
+    frequency: 10500.0,
+    animationSpeed: 0.030,
+    amplitude: 11.5,
+    specularIntensity: 0.88,
+    fadeFactor: 0.18,
+    satColor: [0.03, 0.15, 0.27, 0.27], // Choppy white-crested seas
   },
   extreme: {
-    frequency: 11000.0,
-    animationSpeed: 0.036,
-    amplitude: 12.5,
-    specularIntensity: 0.95,
-    satColor: [0.04, 0.12, 0.23, 0.38],
+    label: 'EXTREME',
+    frequency: 7500.0,
+    animationSpeed: 0.048,
+    amplitude: 19.0,
+    specularIntensity: 1.0,
+    fadeFactor: 0.13,
+    satColor: [0.04, 0.13, 0.24, 0.34], // Towering tempest swells
   },
   surge: {
-    frequency: 9000.0,
-    animationSpeed: 0.048,
-    amplitude: 16.0,
+    label: 'SURGE',
+    frequency: 5200.0,
+    animationSpeed: 0.068,
+    amplitude: 27.0,
     specularIntensity: 1.0,
-    satColor: [0.05, 0.11, 0.21, 0.44],
+    fadeFactor: 0.10,
+    satColor: [0.05, 0.12, 0.22, 0.40], // Roaring cyclone storm surge
   },
 };
 
@@ -96,46 +111,57 @@ export interface ComputedWaterUniforms {
   animationSpeed: number;
   amplitude: number;
   specularIntensity: number;
+  fadeFactor: number;
   rgba: [number, number, number, number];
 }
 
-/** Resolve active Cesium Water uniforms for any mode (LIVE uses Open-Meteo Hs / Tp). */
+/** Resolve active Cesium Water uniforms for any mode + intensity multiplier (0.4×–2.0×). */
 export function resolveWaterUniforms(
   mode: WaterSimMode,
   theme: WaterLayerTheme,
   liveHs?: number | null,
-  liveTp?: number | null
+  liveTp?: number | null,
+  intensity = 1.0
 ): ComputedWaterUniforms {
+  const k = Math.max(0.4, Math.min(2.0, Number.isFinite(intensity) ? intensity : 1.0));
   const base = WATER_COLOR_RGBA[theme] ?? WATER_COLOR_RGBA.satellite;
+
+  let freq: number;
+  let speed: number;
+  let amp: number;
+  let spec: number;
+  let fade: number;
+  let rgba: [number, number, number, number];
 
   if (mode === 'live') {
     const hs = Math.max(0.2, Math.min(8.0, liveHs ?? 0.62));
     const tp = Math.max(3.5, Math.min(18.0, liveTp ?? 7.0));
-    const freq = Math.round(Math.max(10500, Math.min(22000, 22500 - (tp - 4) * 900)));
-    const speed = Number(Math.max(0.007, Math.min(0.042, 0.008 + hs * 0.0065)).toFixed(4));
-    const amp = Number(Math.max(2.8, Math.min(14.5, 2.4 + hs * 2.1)).toFixed(2));
-    const spec = Number(Math.max(0.55, Math.min(0.95, 0.56 + hs * 0.09)).toFixed(2));
-    const alpha = Math.min(0.36, base[3] + Math.max(0, hs - 0.6) * 0.03);
-    return {
-      frequency: freq,
-      animationSpeed: speed,
-      amplitude: amp,
-      specularIntensity: spec,
-      rgba: [base[0], base[1], base[2], alpha],
-    };
+    freq = Math.round(Math.max(6500, Math.min(23000, 22000 - (tp - 4) * 1100)));
+    speed = 0.007 + hs * 0.008;
+    amp = 2.6 + hs * 2.8;
+    spec = 0.52 + hs * 0.10;
+    fade = Math.max(0.14, Math.min(0.40, 0.36 - hs * 0.04));
+    const alpha = Math.min(0.32, base[3] + Math.max(0, hs - 0.5) * 0.03);
+    rgba = [base[0], base[1], base[2], alpha];
+  } else {
+    const p = WATER_SIM_PROFILES[mode];
+    freq = p.frequency;
+    speed = p.animationSpeed;
+    amp = p.amplitude;
+    spec = p.specularIntensity;
+    fade = p.fadeFactor;
+    rgba =
+      theme === 'satellite'
+        ? p.satColor
+        : [base[0], base[1], base[2], Math.min(0.42, base[3] + (p.satColor[3] - 0.18))];
   }
 
-  const p = WATER_SIM_PROFILES[mode];
-  const rgba: [number, number, number, number] =
-    theme === 'satellite'
-      ? p.satColor
-      : [base[0], base[1], base[2], Math.min(0.46, base[3] + (p.satColor[3] - 0.22))];
-
   return {
-    frequency: p.frequency,
-    animationSpeed: p.animationSpeed,
-    amplitude: p.amplitude,
-    specularIntensity: p.specularIntensity,
+    frequency: freq,
+    animationSpeed: Number(Math.min(0.095, speed * k).toFixed(4)),
+    amplitude: Number(Math.min(36.0, amp * k).toFixed(2)),
+    specularIntensity: Number(Math.min(1.0, spec * (0.75 + k * 0.25)).toFixed(2)),
+    fadeFactor: Number(Math.max(0.07, fade / (0.65 + k * 0.35)).toFixed(3)),
     rgba,
   };
 }
@@ -147,7 +173,9 @@ export function pruneGhostWaterPrimitives(viewer: any): void {
   if (!prims || typeof prims.length !== 'number') return;
   for (let i = prims.length - 1; i >= 0; i--) {
     const p = prims.get(i);
-    const id = p?.geometryInstances?.id ?? (Array.isArray(p?.geometryInstances) ? p.geometryInstances[0]?.id : undefined);
+    const id =
+      p?.geometryInstances?.id ??
+      (Array.isArray(p?.geometryInstances) ? p.geometryInstances[0]?.id : undefined);
     if (typeof id === 'string' && id.startsWith('waveguard-') && id.includes('water')) {
       prims.remove(p);
     }
@@ -205,19 +233,7 @@ export function createCesiumWaterPrimitive(
   });
 }
 
-/** Update the global water tint smoothly when switching SAT / DARK / MAP base imagery. */
-export function updateCesiumWaterTheme(
-  Cesium: any,
-  primitive: any,
-  theme: WaterLayerTheme
-): void {
-  const uniforms = primitive?.appearance?.material?.uniforms;
-  if (!uniforms || !Cesium) return;
-  const [r, g, b, a] = WATER_COLOR_RGBA[theme] ?? WATER_COLOR_RGBA.satellite;
-  uniforms.baseWaterColor = new Cesium.Color(r, g, b, a);
-}
-
-/** Apply active WAVE SIM mode, theme, and PLAY/PAUSE state live across the global ocean. */
+/** Apply active OCEAN MODE, theme, intensity, and PLAY/PAUSE state live across the global ocean. */
 export function updateCesiumWaterSimulation(
   Cesium: any,
   primitive: any,
@@ -226,9 +242,10 @@ export function updateCesiumWaterSimulation(
   playing: boolean,
   visible: boolean,
   liveHs?: number | null,
-  liveTp?: number | null
+  liveTp?: number | null,
+  intensity = 1.0
 ): ComputedWaterUniforms {
-  const u = resolveWaterUniforms(mode, theme, liveHs, liveTp);
+  const u = resolveWaterUniforms(mode, theme, liveHs, liveTp, intensity);
   if (primitive) {
     primitive.show = visible;
     const uniforms = primitive.appearance?.material?.uniforms;
@@ -237,6 +254,7 @@ export function updateCesiumWaterSimulation(
       uniforms.animationSpeed = playing ? u.animationSpeed : 0.0;
       uniforms.amplitude = u.amplitude;
       uniforms.specularIntensity = u.specularIntensity;
+      uniforms.fadeFactor = u.fadeFactor;
       uniforms.baseWaterColor = new Cesium.Color(u.rgba[0], u.rgba[1], u.rgba[2], u.rgba[3]);
     }
   }
