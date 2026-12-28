@@ -40,7 +40,10 @@ import {
   type LiveAisPayload,
   type LiveAisVessel,
 } from './GlobalAisVessels';
-import { createCesiumWaterPrimitive } from './CesiumWaterSurface';
+import {
+  createCesiumWaterPrimitive,
+  updateCesiumWaterTheme,
+} from './CesiumWaterSurface';
 import { cn } from '../lib/utils';
 
 const CESIUM_VERSION = '1.124';
@@ -259,6 +262,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const orbitListenerRef = useRef<(() => void) | null>(null);
   const lastCoordKeyRef = useRef<string>('');
   const opacityRef = useRef<number>(0.72);
+  const layerModeRef = useRef<LayerMode>('satellite');
   const viewModeRef = useRef<'3d' | '2d'>(viewMode);
   const selectPortRef = useRef<(port: MaritimePort) => void>(() => {});
   const isDraggingZoomRef = useRef<boolean>(false);
@@ -776,6 +780,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
   // Base imagery switcher (SAT / DARK / MAP)
   useEffect(() => {
+    layerModeRef.current = layerMode;
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
@@ -784,6 +789,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       createImageryProvider(Cesium, layerMode),
       0
     );
+    if (waterPrimitiveRef.current) {
+      updateCesiumWaterTheme(Cesium, waterPrimitiveRef.current, layerMode);
+    }
   }, [layerMode, loadState]);
 
   // Primary ESP32 pin, pulsing accuracy ring, 3D beam, trail & other MySQL pins
@@ -1744,13 +1752,13 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     };
   }, [selectedPort, showPorts, showWaveSim, targetLat, targetLng]);
 
-  // Built-in Cesium Water material primitive (animated normal-mapped ripples over Bay of Bengal)
+  // Global animated Cesium Water material primitive (worldwide ocean ripples masked to 1:10m coastlines)
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!viewer || viewer.isDestroyed() || !Cesium || loadState !== 'ready') return;
 
-    const primitive = createCesiumWaterPrimitive(Cesium);
+    const primitive = createCesiumWaterPrimitive(Cesium, layerModeRef.current);
     viewer.scene.primitives.add(primitive);
     waterPrimitiveRef.current = primitive;
 
