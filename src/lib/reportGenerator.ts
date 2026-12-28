@@ -32,6 +32,8 @@ export interface LabReportInput {
   reportId?: string;
   portCode?: string;
   verification?: ReportVerificationRecord | null;
+  emergencyMode?: boolean;
+  emergencyReason?: string;
   user: UserProfile | null;
   deviceId: string;
   mode: DataMode;
@@ -199,7 +201,13 @@ export function buildLabReportHtml(input: LabReportInput): { html: string; repor
         .join('')
     : '';
 
-  const verificationBlockHtml = isVerified
+  const verificationBlockHtml = input.emergencyMode
+    ? `<div class="verify-box emergency">
+        <div class="verify-title-emergency">EMERGENCY AUTO-DISPATCH — NO GREEN TICK VERIFICATION REQUIRED</div>
+        <div class="verify-sub">Reason: <strong>${escapeHtml(input.emergencyReason || 'Extreme / Rough Wave Surge Alert')}</strong>. Because this report was triggered under an active sea-state emergency, standard Lab Engineer pre-approval (green tick) is logically bypassed for immediate safety dispatch. The ${escapeHtml(port.code)} port crest watermark remains stamped on every page.</div>
+        ${input.verification?.payload_sha256 ? `<div style="margin-top:6px;font-size:10px"><span>Integrity SHA-256 Digest:</span> <code>${escapeHtml(input.verification.payload_sha256)}</code></div>` : ''}
+      </div>`
+    : isVerified
     ? `<div class="verify-box verified">
         <div class="verify-head">
           ${GREEN_TICK_SVG}
@@ -266,9 +274,11 @@ export function buildLabReportHtml(input: LabReportInput): { html: string; repor
     .verify-box { border-radius: 10px; padding: 12px 14px; margin: 18px 0 12px; }
     .verify-box.verified { border: 2px solid #16a34a; background: rgba(240, 253, 244, 0.94); }
     .verify-box.pending { border: 2px dashed #d97706; background: rgba(255, 251, 235, 0.94); }
+    .verify-box.emergency { border: 2.5px solid #dc2626; background: rgba(254, 242, 242, 0.95); }
     .verify-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
     .verify-title { font-size: 13.5px; font-weight: 800; color: #166534; letter-spacing: 0.4px; }
     .verify-title-pending { font-size: 12.5px; font-weight: 800; color: #92400e; letter-spacing: 0.3px; }
+    .verify-title-emergency { font-size: 12.5px; font-weight: 800; color: #991b1b; letter-spacing: 0.3px; }
     .verify-sub { font-size: 10px; color: #475569; margin-top: 2px; }
     .verify-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 14px; font-size: 10.5px; color: #1e293b; border-top: 1px solid #bbf7d0; padding-top: 7px; }
     .verify-grid code { font-family: Consolas, monospace; font-size: 9.8px; color: #0f172a; background: #dcfce7; padding: 1px 4px; border-radius: 3px; }
@@ -363,7 +373,7 @@ export function buildLabReportHtml(input: LabReportInput): { html: string; repor
       </div>
       <div style="text-align:right">
         <strong>Lab Engineer Verification</strong><br />
-        Status: ${isVerified ? `<span style="color:#15803d;font-weight:800">&#10003; VERIFIED (${escapeHtml(input.verification?.approved_by_engineer_id)})</span>` : `<span style="color:#b45309;font-weight:700">PENDING APPROVAL</span>`}
+        Status: ${input.emergencyMode ? `<span style="color:#b91c1c;font-weight:800">EMERGENCY DISPATCH (UNVERIFIED BY DESIGN)</span>` : isVerified ? `<span style="color:#15803d;font-weight:800">&#10003; VERIFIED (${escapeHtml(input.verification?.approved_by_engineer_id)})</span>` : `<span style="color:#b45309;font-weight:700">PENDING APPROVAL</span>`}
         <div class="sig-line" style="margin-left:auto">${isVerified ? `Signed ${escapeHtml(input.verification?.verified_at ? new Date(input.verification.verified_at).toLocaleString() : '')}` : 'Authorized Engineer Signature &amp; Date'}</div>
       </div>
     </div>

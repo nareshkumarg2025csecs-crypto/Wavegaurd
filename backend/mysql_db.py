@@ -161,6 +161,36 @@ class MySQLDatabase:
                     """
                 )
                 cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS mobile_download_otps (
+                        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                        account_id VARCHAR(64) NOT NULL,
+                        account_name VARCHAR(120) NOT NULL,
+                        otp_code CHAR(6) NOT NULL,
+                        active TINYINT(1) NOT NULL DEFAULT 1,
+                        created_at VARCHAR(40) NOT NULL,
+                        expires_at VARCHAR(40) NOT NULL,
+                        INDEX idx_mobile_otp_account (account_id, active),
+                        INDEX idx_mobile_otp_code (otp_code, active)
+                    ) ENGINE=InnoDB
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS mobile_installs (
+                        install_token CHAR(48) PRIMARY KEY,
+                        account_id VARCHAR(64) NOT NULL,
+                        account_name VARCHAR(120) NOT NULL,
+                        user_agent VARCHAR(255) NOT NULL DEFAULT '',
+                        status ENUM('ACTIVE','REVOKED') NOT NULL DEFAULT 'ACTIVE',
+                        installed_at VARCHAR(40) NOT NULL,
+                        last_seen_at VARCHAR(40) NOT NULL,
+                        revoked_at VARCHAR(40) NULL,
+                        INDEX idx_mobile_installs_account (account_id, status)
+                    ) ENGINE=InnoDB
+                    """
+                )
+                cur.execute(
                     "INSERT IGNORE INTO devices (id, name, status) VALUES (%s, %s, %s)",
                     ("WAVEGUARD_001", "WaveGuard Prototype #1", "offline"),
                 )
@@ -538,6 +568,135 @@ class MySQLDatabase:
             with conn.cursor() as cur:
                 cur.execute("SELECT * FROM signed_reports ORDER BY created_at DESC LIMIT %s", (limit,))
                 return list(cur.fetchall())
+
+    # ------------------------------------------------------------------
+    # MOBILE APP 6-DIGIT OTP DOWNLOAD & ACCOUNT AUTO-WIPE
+    # ------------------------------------------------------------------
+    def create_mobile_otp(
+        self, *, account_id: str, account_name: str, otp_code: str, created_at: str, expires_at: str
+    ) -> Dict[str, Any]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE mobile_download_otps SET active = 0 WHERE account_id = %s AND active = 1",
+                    (account_id,),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO mobile_download_otps (account_id, account_name, otp_code, active, created_at, expires_at)
+                    VALUES (%s, %s, %s, 1, %s, %s)
+                    """,
+                    (account_id, account_name, otp_code, created_at, expires_at),
+                )
+                oid = cur.lastrowid
+                cur.execute("SELECT * FROM mobile_download_otps WHERE id = %s", (oid,))
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def get_active_mobile_otp(self, account_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM mobile_download_otps
+                    WHERE account_id = %s AND active = 1
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (account_id,),
+                )
+                return cur.fetchone()
+
+    def find_active_otp_by_code(self, otp_code: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM mobile_download_otps
+                    WHERE otp_code = %s AND active = 1
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (otp_code.strip(),),
+                )
+                return cur.fetchone()
+
+    def consume_mobile_otp(self, otp_id: int) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE mobile_download_otps SET active = 0 WHERE id = %s", (otp_id,))
+            conn.commit()
+
+    def create_mobile_install(
+        self, *, install_token: str, account_id: str, account_name: str, user_agent: str
+    ) -> Dict[str, Any]:
+        ts = utc_now_iso()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO mobile_installs (
+                        install_token, account_id, account_name, user_agent,
+                        status, installed_at, last_seen_at
+                    ) VALUES (%s, %s, %s, %s, 'ACTIVE', %s, %s)
+                    """,
+                    (install_token, account_id, account_name, user_agent[:255], ts, ts),
+                )
+                cur.execute("SELECT * FROM mobile_installs WHERE install_token = %s", (install_token,))
+                row = cur.fetchone()
+            conn.commit()
+        return row
+
+    def get_mobile_install(self, install_token: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM mobile_installs WHERE install_token = %s LIMIT 1", (install_token,))
+                row = cur.fetchone()
+                if row and row.get("status") == "ACTIVE":
+                    cur.execute(
+                        "UPDATE mobile_installs SET last_seen_at = %s WHERE install_token = %s",
+                        (utc_now_iso(), install_token),
+                    )
+                    conn.commit()
+                return row
+
+    def count_active_mobile_installs(self, account_id: str) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) AS cnt FROM mobile_installs WHERE account_id = %s AND status = 'ACTIVE'",
+                    (account_id,),
+                )
+                r = cur.fetchone()
+                return int(r["cnt"]) if r else 0
+
+    def revoke_account_and_mobile(self, account_id: str, delete_user_row: bool = True) -> Dict[str, int]:
+        ts = utc_now_iso()
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE mobile_download_otps SET active = 0 WHERE account_id = %s",
+                    (account_id,),
+                )
+                otps_cleared = cur.rowcount
+                cur.execute(
+                    """
+                    UPDATE mobile_installs
+                    SET status = 'REVOKED', revoked_at = %s
+                    WHERE account_id = %s AND status = 'ACTIVE'
+                    """,
+                    (ts, account_id),
+                )
+                installs_revoked = cur.rowcount
+                users_deleted = 0
+                if delete_user_row:
+                    cur.execute("DELETE FROM users WHERE id = %s", (account_id,))
+                    users_deleted = cur.rowcount
+            conn.commit()
+        return {
+            "otps_cleared": otps_cleared,
+            "installs_revoked": installs_revoked,
+            "users_deleted": users_deleted,
+        }
 
     @staticmethod
     def _row_to_public_dict(row: Dict[str, Any], stale_after_sec: int = 300) -> Dict[str, Any]:

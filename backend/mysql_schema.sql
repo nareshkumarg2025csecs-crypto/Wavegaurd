@@ -84,3 +84,27 @@ CREATE TABLE IF NOT EXISTS signed_reports (
   INDEX idx_signed_reports_created (created_at),
   INDEX idx_signed_reports_status (approval_status)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS mobile_download_otps (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  account_id VARCHAR(64) NOT NULL,
+  account_name VARCHAR(120) NOT NULL,
+  otp_code CHAR(6) NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at VARCHAR(40) NOT NULL,
+  expires_at VARCHAR(40) NOT NULL,
+  INDEX idx_mobile_otp_account (account_id, active),
+  INDEX idx_mobile_otp_code (otp_code, active)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS mobile_installs (
+  install_token CHAR(48) PRIMARY KEY,
+  account_id VARCHAR(64) NOT NULL,
+  account_name VARCHAR(120) NOT NULL,
+  user_agent VARCHAR(255) NOT NULL DEFAULT '',
+  status ENUM('ACTIVE','REVOKED') NOT NULL DEFAULT 'ACTIVE',
+  installed_at VARCHAR(40) NOT NULL,
+  last_seen_at VARCHAR(40) NOT NULL,
+  revoked_at VARCHAR(40) NULL,
+  INDEX idx_mobile_installs_account (account_id, status)
+) ENGINE=InnoDB;

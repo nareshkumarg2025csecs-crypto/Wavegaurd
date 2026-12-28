@@ -13,6 +13,7 @@ from .location_models import LocationDatabase
 from .location_router import SlidingWindowRateLimiter, router as location_router
 from .ocean.ocean_api_router import router as ocean_router
 from .ocean.ocean_data_service import OceanDataService
+from .mobile_router import router as mobile_router
 from .reports_router import router as reports_router
 from .wifi_geolocation_service import WifiGeolocationService
 
@@ -65,8 +66,9 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
+        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$",
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "x-device-key"],
     )
 
@@ -74,6 +76,7 @@ def create_app(
     app.include_router(location_router)
     app.include_router(ocean_router)
     app.include_router(reports_router)
+    app.include_router(mobile_router)
     return app
 
 

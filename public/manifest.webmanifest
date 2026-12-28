@@ -1,0 +1,19 @@
+{
+  "name": "WAVEGUARD Mobile — Ocean Energy & Wave Alarm",
+  "short_name": "WAVEGUARD",
+  "description": "Mobile digital twin, live ocean ship tracker, extreme/rough wave surge alarm & watermarked emergency lab reporting.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#030A14",
+  "theme_color": "#00E5FF",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

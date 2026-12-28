@@ -17,6 +17,7 @@ import {
 } from '../components/ui/FlatIcons';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { MobileAppCard } from '../components/MobileAppCard';
 import { MARITIME_PORTS } from '../components/portsCatalog';
 import { useAuth } from '../contexts/AuthContext';
 import { useWaveGuard } from '../contexts/WaveGuardContext';
@@ -787,6 +788,9 @@ export const NotesPage: React.FC = () => {
           )}
         </div>
       </Card>
+
+      {/* Mobile App Download (6-Digit OTP Protected PWA + Emergency Wave Alarm + Auto-Wipe) */}
+      <MobileAppCard portCode={selectedPortObj.code} />
 
       {/* Filter & Search Bar */}
       <Card>

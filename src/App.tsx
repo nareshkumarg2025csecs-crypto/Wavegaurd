@@ -13,6 +13,8 @@ import { SettingsPage } from './pages/SettingsPage';
 import { AboutPage } from './pages/AboutPage';
 import { LocationPage } from './pages/LocationPage';
 import { OceanDataPage } from './pages/OceanDataPage';
+import { MobileDownloadPage } from './pages/MobileDownloadPage';
+import { MobileGuardAndAlarm } from './components/MobileGuardAndAlarm';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -34,8 +36,10 @@ export function App() {
     <AuthProvider>
       <WaveGuardProvider>
         <BrowserRouter>
+          <MobileGuardAndAlarm />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/mobile-download" element={<MobileDownloadPage />} />
             <Route
               element={
                 <ProtectedRoute>
