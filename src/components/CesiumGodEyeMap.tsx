@@ -2088,165 +2088,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           </span>
         )}
 
-        {/* Blue-Box Global Live Moving Sea Objects Panel */}
-        {showShipsPanel && (
-          <div className="pointer-events-auto mt-1 w-[305px] max-h-[460px] flex flex-col rounded-xl bg-[#031020]/97 border-2 border-[#00A8FF]/75 text-[10.5px] shadow-[0_0_28px_-6px_rgba(0,168,255,0.65)] overflow-hidden font-mono">
-            <div className="p-2.5 border-b border-[#00A8FF]/30 bg-[#041830] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="inline-block h-3 w-3 rounded-[2px] border-2 border-[#7DF3FF] bg-[#00A8FF]/30 shrink-0" />
-                <span className="font-bold text-[#7DF3FF] uppercase tracking-wider text-[10px] truncate">
-                  GLOBAL LIVE SHIPS (BLUE BOX)
-                </span>
-              </div>
-              <button type="button" onClick={() => setShowShipsPanel(false)} className="text-slate-400 hover:text-white" aria-label="Close ships panel">
-                <X size={13} />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto p-2.5 space-y-2.5 flex-1">
-              {/* Primary ON/OFF Switch */}
-              <div className="flex items-center justify-between rounded-lg border border-[#00A8FF]/45 bg-[#051B34] px-2.5 py-2">
-                <div>
-                  <div className="text-[10px] font-bold text-white">All Moving Sea Objects</div>
-                  <div className="text-[8.5px] text-sky-300/85">Open Waters AIS • Live Worldwide</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowGlobalShips((v) => {
-                      const next = !v;
-                      if (!next) {
-                        setSelectedVessel(null);
-                        setVesselTrackPts([]);
-                      }
-                      return next;
-                    });
-                  }}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-bold transition-colors',
-                    showGlobalShips ? 'bg-[#00B8FF] border-[#7DF3FF] text-[#021120]' : 'bg-slate-900 border-slate-600 text-slate-300'
-                  )}
-                >
-                  {showGlobalShips ? 'ON' : 'OFF'}
-                </button>
-              </div>
-
-              {/* Blue Box Live Telemetry Counters */}
-              <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="rounded-lg border border-[#00A8FF]/40 bg-[#041528] py-1.5 px-1">
-                  <div className="text-[8px] text-sky-300">TRACKED</div>
-                  <div className="text-xs font-bold text-white tabular-nums">
-                    {aisLoading ? '…' : aisData?.returned_count ?? 0}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[#00E5FF]/50 bg-[#041B2E] py-1.5 px-1">
-                  <div className="text-[8px] text-[#7DF3FF]">MOVING</div>
-                  <div className="text-xs font-bold text-[#00E5FF] tabular-nums">
-                    {aisLoading ? '…' : aisData?.moving_returned ?? 0}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-sky-500/35 bg-[#041528] py-1.5 px-1">
-                  <div className="text-[8px] text-sky-300">OBSERVED</div>
-                  <div className="text-xs font-bold text-sky-200 tabular-nums">
-                    {aisData?.total_observed != null ? aisData.total_observed.toLocaleString() : '—'}
-                  </div>
-                </div>
-              </div>
-
-              {aisStats?.events_per_second != null && (
-                <div className="flex items-center justify-between text-[8.5px] text-sky-200/85 px-1">
-                  <span>Feed: <strong className="text-[#00E5FF]">{aisStats.events_per_second} msg/s</strong></span>
-                  <button
-                    type="button"
-                    onClick={() => void fetchLiveShips()}
-                    disabled={aisLoading || !showGlobalShips}
-                    className="rounded border border-[#00A8FF]/50 bg-[#06203E] px-1.5 py-0.5 text-[8.5px] font-bold text-[#7DF3FF] hover:bg-[#00A8FF]/20 disabled:opacity-45"
-                  >
-                    {aisLoading ? 'SYNC…' : 'REFRESH'}
-                  </button>
-                </div>
-              )}
-
-              {aisError && (
-                <div className="rounded-lg border border-danger/50 bg-danger-light px-2 py-1 text-[9px] text-danger">
-                  AIS error: {aisError}
-                </div>
-              )}
-
-              {/* Moving Objects Filter Switches */}
-              <div className="space-y-1 border-t border-[#00A8FF]/25 pt-2">
-                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">Display Controls</div>
-                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
-                  <span>Moving Only (SOG &gt; 0.5 kt)</span>
-                  <input type="checkbox" checked={aisMovingOnly} onChange={(e) => setAisMovingOnly(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
-                </label>
-                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
-                  <span>Blue Box Reticles</span>
-                  <input type="checkbox" checked={aisShowBoxes} onChange={(e) => setAisShowBoxes(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
-                </label>
-                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
-                  <span>Ship Name &amp; Speed Labels</span>
-                  <input type="checkbox" checked={aisShowLabels} onChange={(e) => setAisShowLabels(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
-                </label>
-                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
-                  <span>Auto-Refresh (60s)</span>
-                  <input type="checkbox" checked={aisAutoRefresh} onChange={(e) => setAisAutoRefresh(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
-                </label>
-                <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-emerald-300 border-t border-slate-800/80 pt-1.5 mt-1">
-                  <span>Local Demo Corridor ({OCEAN_ELEMENTS.length}, Not AIS)</span>
-                  <input
-                    type="checkbox"
-                    checked={showFleet}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setShowFleet(next);
-                      if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
-                        releaseCamera();
-                        viewerRef.current.camera.flyTo({
-                          destination: cesiumRef.current.Cartesian3.fromDegrees(80.62, 13.12, 160000),
-                          duration: 1.4,
-                        });
-                      }
-                    }}
-                    className="accent-emerald-400 h-3.5 w-3.5"
-                  />
-                </label>
-              </div>
-
-              {/* Jump to Global Shipping Hotspots */}
-              <div className="space-y-1.5 border-t border-[#00A8FF]/25 pt-2">
-                <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">
-                  Jump Worldwide ({AIS_REGION_JUMPS.length} Regions)
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {AIS_REGION_JUMPS.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => jumpToAisRegion(r)}
-                      className={cn(
-                        'rounded border px-1.5 py-1 text-[8.5px] font-bold truncate transition-colors',
-                        aisRegion === r.id
-                          ? 'bg-[#00A8FF] border-[#7DF3FF] text-[#021120]'
-                          : 'bg-[#06182C] border-[#00A8FF]/30 text-sky-100 hover:border-[#00E5FF]'
-                      )}
-                      title={r.label}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <p className="text-[8.5px] text-slate-400 leading-snug border-t border-slate-800 pt-1.5">
-                Real coastal AIS receivers worldwide (Open Waters AIS — free, live). Click any <strong className="text-[#7DF3FF]">blue box</strong> to inspect MMSI, speed, heading &amp; wake track. Gaps show empty ocean — zero fake ships.
-              </p>
-            </div>
-          </div>
-        )}
-
         {showOceanPanel && (
-          <div className="pointer-events-auto mt-1 w-[290px] max-h-[430px] flex flex-col rounded-xl bg-[#040B18]/97 border border-primary/45 text-[11px] shadow-2xl overflow-hidden">
+          <div className="pointer-events-auto mt-1 w-[290px] max-h-[340px] flex flex-col rounded-xl bg-[#040B18] border border-primary/50 text-[11px] shadow-2xl overflow-hidden">
             <div className="p-2.5 border-b border-slate-800 space-y-2 shrink-0 bg-[#050E1E]">
               <div className="flex items-center justify-between">
                 <span className="font-mono font-bold text-primary uppercase tracking-wider text-[10px]">
@@ -2439,11 +2282,169 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </button>
       </div>
 
-      {/* Live Wave Simulation, Blue-Box Vessel Inspector, Element Inspector & Selected Port Card */}
-      {(showWaveSim || (showPorts && selectedPort) || selectedElement || selectedVessel) && (
-        <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[335px] pointer-events-auto">
+      {/* Right-Side Blue-Box Global Live Ships Panel & Vessel Inspector (clear of zoom bar & left port card) */}
+      {(showShipsPanel || selectedVessel) && (
+        <div className="absolute top-12 right-14 bottom-14 z-30 w-[292px] flex flex-col justify-between gap-2 pointer-events-none">
+          {showShipsPanel ? (
+            <div className="pointer-events-auto min-h-0 flex-1 max-h-[460px] flex flex-col rounded-xl bg-[#031020] border-2 border-[#00A8FF]/80 text-[10.5px] shadow-[0_0_28px_-6px_rgba(0,168,255,0.65)] overflow-hidden font-mono">
+              <div className="p-2.5 border-b border-[#00A8FF]/30 bg-[#041830] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="inline-block h-3 w-3 rounded-[2px] border-2 border-[#7DF3FF] bg-[#00A8FF]/30 shrink-0" />
+                  <span className="font-bold text-[#7DF3FF] uppercase tracking-wider text-[10px] truncate">
+                    GLOBAL LIVE SHIPS (BLUE BOX)
+                  </span>
+                </div>
+                <button type="button" onClick={() => setShowShipsPanel(false)} className="text-slate-400 hover:text-white" aria-label="Close ships panel">
+                  <X size={13} />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto p-2.5 space-y-2.5 flex-1">
+                {/* Primary ON/OFF Switch */}
+                <div className="flex items-center justify-between rounded-lg border border-[#00A8FF]/45 bg-[#051B34] px-2.5 py-2">
+                  <div>
+                    <div className="text-[10px] font-bold text-white">All Moving Sea Objects</div>
+                    <div className="text-[8.5px] text-sky-300">Open Waters AIS • Live Worldwide</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGlobalShips((v) => {
+                        const next = !v;
+                        if (!next) {
+                          setSelectedVessel(null);
+                          setVesselTrackPts([]);
+                        }
+                        return next;
+                      });
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-bold transition-colors',
+                      showGlobalShips ? 'bg-[#00B8FF] border-[#7DF3FF] text-[#021120]' : 'bg-slate-900 border-slate-600 text-slate-300'
+                    )}
+                  >
+                    {showGlobalShips ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                {/* Blue Box Live Telemetry Counters */}
+                <div className="grid grid-cols-3 gap-1.5 text-center">
+                  <div className="rounded-lg border border-[#00A8FF]/40 bg-[#041528] py-1.5 px-1">
+                    <div className="text-[8px] text-sky-300">TRACKED</div>
+                    <div className="text-xs font-bold text-white tabular-nums">
+                      {aisLoading ? '…' : aisData?.returned_count ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#00E5FF]/50 bg-[#041B2E] py-1.5 px-1">
+                    <div className="text-[8px] text-[#7DF3FF]">MOVING</div>
+                    <div className="text-xs font-bold text-[#00E5FF] tabular-nums">
+                      {aisLoading ? '…' : aisData?.moving_returned ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-sky-500/35 bg-[#041528] py-1.5 px-1">
+                    <div className="text-[8px] text-sky-300">OBSERVED</div>
+                    <div className="text-xs font-bold text-sky-200 tabular-nums">
+                      {aisData?.total_observed != null ? aisData.total_observed.toLocaleString() : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {aisStats?.events_per_second != null && (
+                  <div className="flex items-center justify-between text-[8.5px] text-sky-200 px-1">
+                    <span>Feed: <strong className="text-[#00E5FF]">{aisStats.events_per_second} msg/s</strong></span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchLiveShips()}
+                      disabled={aisLoading || !showGlobalShips}
+                      className="rounded border border-[#00A8FF]/50 bg-[#06203E] px-1.5 py-0.5 text-[8.5px] font-bold text-[#7DF3FF] hover:bg-[#00A8FF]/20 disabled:opacity-45"
+                    >
+                      {aisLoading ? 'SYNC…' : 'REFRESH'}
+                    </button>
+                  </div>
+                )}
+
+                {aisError && (
+                  <div className="rounded-lg border border-danger/50 bg-danger-light px-2 py-1 text-[9px] text-danger">
+                    AIS error: {aisError}
+                  </div>
+                )}
+
+                {/* Moving Objects Filter Switches */}
+                <div className="space-y-1 border-t border-[#00A8FF]/25 pt-2">
+                  <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">Display Controls</div>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                    <span>Moving Only (SOG &gt; 0.5 kt)</span>
+                    <input type="checkbox" checked={aisMovingOnly} onChange={(e) => setAisMovingOnly(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                  </label>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                    <span>Blue Box Reticles</span>
+                    <input type="checkbox" checked={aisShowBoxes} onChange={(e) => setAisShowBoxes(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                  </label>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                    <span>Ship Name &amp; Speed Labels</span>
+                    <input type="checkbox" checked={aisShowLabels} onChange={(e) => setAisShowLabels(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                  </label>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-slate-100">
+                    <span>Auto-Refresh (60s)</span>
+                    <input type="checkbox" checked={aisAutoRefresh} onChange={(e) => setAisAutoRefresh(e.target.checked)} className="accent-[#00B8FF] h-3.5 w-3.5" />
+                  </label>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer text-[10px] text-emerald-300 border-t border-slate-800 pt-1.5 mt-1">
+                    <span>Local Demo Corridor ({OCEAN_ELEMENTS.length})</span>
+                    <input
+                      type="checkbox"
+                      checked={showFleet}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setShowFleet(next);
+                        if (next && viewerRef.current && !viewerRef.current.isDestroyed() && cesiumRef.current) {
+                          releaseCamera();
+                          viewerRef.current.camera.flyTo({
+                            destination: cesiumRef.current.Cartesian3.fromDegrees(80.62, 13.12, 160000),
+                            duration: 1.4,
+                          });
+                        }
+                      }}
+                      className="accent-emerald-400 h-3.5 w-3.5"
+                    />
+                  </label>
+                </div>
+
+                {/* Jump to Global Shipping Hotspots */}
+                <div className="space-y-1.5 border-t border-[#00A8FF]/25 pt-2">
+                  <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#7DF3FF]">
+                    Jump Worldwide ({AIS_REGION_JUMPS.length} Regions)
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {AIS_REGION_JUMPS.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => jumpToAisRegion(r)}
+                        className={cn(
+                          'rounded border px-1.5 py-1 text-[8.5px] font-bold truncate transition-colors',
+                          aisRegion === r.id
+                            ? 'bg-[#00A8FF] border-[#7DF3FF] text-[#021120]'
+                            : 'bg-[#06182C] border-[#00A8FF]/30 text-sky-100 hover:border-[#00E5FF]'
+                        )}
+                        title={r.label}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="text-[8.5px] text-slate-400 leading-snug border-t border-slate-800 pt-1.5">
+                  Real coastal AIS receivers worldwide (Open Waters AIS — free, live). Click any <strong className="text-[#7DF3FF]">blue box</strong> to inspect MMSI, speed, heading &amp; wake track. Gaps show empty ocean — zero fake ships.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div />
+          )}
+
           {selectedVessel && (
-            <div className="rounded-xl bg-[#031124]/97 border-2 border-[#00B8FF] p-2.5 text-[10px] font-mono shadow-[0_0_24px_-4px_rgba(0,184,255,0.7)] space-y-1.5">
+            <div className="pointer-events-auto shrink-0 rounded-xl bg-[#031124] border-2 border-[#00B8FF] p-2.5 text-[10px] font-mono shadow-[0_0_24px_-4px_rgba(0,184,255,0.7)] space-y-1.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -2537,8 +2538,14 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               <div className="text-[8px] text-slate-400">Source: Open Waters AIS ({selectedVessel.source})</div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Left-Side Live Wave Simulation, Element Inspector & Selected Port Card */}
+      {(showWaveSim || (showPorts && selectedPort) || selectedElement) && (
+        <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
           {selectedElement && (
-            <div className="rounded-xl bg-[#040B18]/97 border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
+            <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-[9px] uppercase font-bold" style={{ color: selectedElement.color }}>
@@ -2560,7 +2567,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             </div>
           )}
           {showPorts && selectedPort && (
-            <div className="rounded-xl bg-[#040B18]/96 border border-amber-400/45 p-2.5 text-[10px] font-mono shadow-2xl space-y-1.5">
+            <div className="rounded-xl bg-[#040B18] border border-amber-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-[9px] text-amber-300 uppercase font-bold">{selectedPort.code} • {selectedPort.basin}</span>
@@ -2635,7 +2642,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           )}
 
           {showWaveSim && (
-            <div className="rounded-xl bg-[#040B18]/96 border border-primary/45 p-2 text-[10px] font-mono shadow-2xl space-y-1.5">
+            <div className="rounded-xl bg-[#040B18] border border-primary/50 p-2 text-[10px] font-mono shadow-2xl space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-primary">WAVE SIM • {wavePreset === 'live' ? 'LIVE DATA' : `SIMULATED (${WAVE_PRESETS[wavePreset].label})`}</span>
                 <button type="button" onClick={() => setWaveSimPlaying((v) => !v)} className="rounded bg-primary/20 border border-primary/45 px-1.5 py-0.5 text-[9px] font-bold text-primary">
@@ -2665,7 +2672,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       )}
 
       {/* Bottom-left Telemetry Readout */}
-      <div className="absolute bottom-7 left-3 z-20 rounded-lg bg-[#040B18]/92 border border-border px-2.5 py-1 text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5 pointer-events-none shadow-lg">
+      <div className="absolute bottom-7 left-3 z-20 rounded-lg bg-[#040B18]/95 border border-border px-2.5 py-1 text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5 pointer-events-none shadow-lg">
         <span>
           <strong className="text-primary">+ AIM</strong>{' '}
           {aimCoords ? `${aimCoords.lat.toFixed(5)}, ${aimCoords.lng.toFixed(5)}` : '—'}
@@ -2689,7 +2696,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       )}
 
       {loadState === 'error' && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#020611]/96">
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#020611]/95">
           <Globe size={28} />
           <div className="space-y-1 max-w-sm">
             <p className="text-sm font-bold text-white">CesiumJS 3D Earth Unavailable</p>
