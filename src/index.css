@@ -3,21 +3,71 @@
 @tailwind utilities;
 
 @layer base {
+  :root,
+  [data-theme='dark'] {
+    /* Dark Abyss & Bioluminescence (default) */
+    --wg-bg: 3 8 18;
+    --wg-surface: 7 17 31;
+    --wg-surface-2: 11 24 41;
+    --wg-primary: 0 229 255;
+    --wg-primary-hover: 6 182 212;
+    --wg-primary-light: rgba(0, 229, 255, 0.14);
+    --wg-cyan: 56 189 248;
+    --wg-cyan-light: rgba(56, 189, 248, 0.15);
+    --wg-ocean: 14 165 233;
+    --wg-heading: 255 255 255;
+    --wg-body: 226 232 240;
+    --wg-muted: 148 163 184;
+    --wg-border: 23 48 73;
+    --wg-success: 45 212 191;
+    --wg-success-light: rgba(45, 212, 191, 0.15);
+    --wg-warning: 245 158 11;
+    --wg-warning-light: rgba(245, 158, 11, 0.16);
+    --wg-danger: 239 68 68;
+    --wg-danger-light: rgba(239, 68, 68, 0.17);
+    --wg-shadow-card: 0 12px 34px -12px rgba(0, 4, 14, 0.9), inset 0 1px 0 rgba(125, 211, 252, 0.09);
+    --wg-shadow-soft: 0 18px 44px -12px rgba(0, 4, 14, 0.95), 0 0 0 1px rgba(0, 229, 255, 0.25);
+    --wg-shadow-glow: 0 0 24px -4px rgba(0, 229, 255, 0.55);
+  }
+
+  [data-theme='light'] {
+    /* Coastal Daylight — Crisp porcelain, marine sky & deep navy ink */
+    --wg-bg: 241 246 251;
+    --wg-surface: 255 255 255;
+    --wg-surface-2: 231 240 248;
+    --wg-primary: 2 132 199;
+    --wg-primary-hover: 3 105 161;
+    --wg-primary-light: rgba(2, 132, 199, 0.12);
+    --wg-cyan: 14 165 233;
+    --wg-cyan-light: rgba(14, 165, 233, 0.13);
+    --wg-ocean: 3 105 161;
+    --wg-heading: 11 30 54;
+    --wg-body: 38 61 86;
+    --wg-muted: 92 115 138;
+    --wg-border: 205 221 236;
+    --wg-success: 13 148 136;
+    --wg-success-light: rgba(13, 148, 136, 0.12);
+    --wg-warning: 217 119 6;
+    --wg-warning-light: rgba(217, 119, 6, 0.12);
+    --wg-danger: 220 38 38;
+    --wg-danger-light: rgba(220, 38, 38, 0.11);
+    --wg-shadow-card: 0 10px 28px -12px rgba(15, 45, 78, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --wg-shadow-soft: 0 16px 36px -14px rgba(15, 45, 78, 0.2), 0 0 0 1px rgba(2, 132, 199, 0.18);
+    --wg-shadow-glow: 0 0 22px -6px rgba(2, 132, 199, 0.38);
+  }
+
   html {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #030812;
-    color: #E2E8F0;
-    color-scheme: dark;
+    background-color: rgb(var(--wg-bg));
+    color: rgb(var(--wg-body));
+    transition: background-color 220ms ease, color 220ms ease;
   }
 
   body {
-    background-color: #030812;
+    background-color: rgb(var(--wg-bg));
     background-image:
-      /* Theme 3 Aurora Mint/Teal top horizon wash */
       radial-gradient(ellipse 70% 40% at 48% -8%, rgba(45, 212, 191, 0.14), transparent 65%),
-      /* Theme 1 Electric Cyan bioluminescence */
       radial-gradient(ellipse 46% 34% at 92% 16%, rgba(0, 229, 255, 0.12), transparent 60%),
-      /* Theme 3/4 Trench Royal Blue & Indigo deep corners */
       radial-gradient(ellipse 48% 36% at 8% 85%, rgba(59, 130, 246, 0.11), transparent 62%),
       radial-gradient(ellipse 35% 30% at 82% 90%, rgba(167, 139, 250, 0.08), transparent 65%);
     background-attachment: fixed;
@@ -25,9 +75,17 @@
     overflow-x: hidden;
   }
 
+  [data-theme='light'] body {
+    background-image:
+      radial-gradient(ellipse 72% 42% at 46% -10%, rgba(56, 189, 248, 0.20), transparent 65%),
+      radial-gradient(ellipse 48% 36% at 92% 14%, rgba(45, 212, 191, 0.16), transparent 60%),
+      radial-gradient(ellipse 50% 38% at 6% 88%, rgba(14, 165, 233, 0.12), transparent 62%),
+      radial-gradient(ellipse 40% 30% at 84% 90%, rgba(186, 230, 253, 0.28), transparent 65%);
+  }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Manrope', 'Inter', system-ui, sans-serif;
-    color: #FFFFFF;
+    color: rgb(var(--wg-heading));
   }
 }
 
@@ -109,6 +167,49 @@
 
 .liquid-glass:hover::before { opacity: 1; }
 .liquid-glass:hover::after { left: 170%; }
+
+[data-theme='light'] .mc-grid {
+  background-image:
+    linear-gradient(rgba(2, 132, 199, 0.075) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(2, 132, 199, 0.075) 1px, transparent 1px);
+}
+
+[data-theme='light'] .liquid-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(244, 249, 254, 0.96) 100%
+  );
+  border: 1px solid rgba(14, 116, 174, 0.18);
+  box-shadow:
+    0 12px 30px -14px rgba(15, 45, 78, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+[data-theme='light'] .liquid-glass:hover {
+  border-color: rgba(2, 132, 199, 0.42);
+  box-shadow:
+    0 18px 38px -14px rgba(15, 45, 78, 0.22),
+    0 0 22px -10px rgba(2, 132, 199, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+[data-theme='light'] .liquid-glass::before {
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(2, 132, 199, 0.11),
+    rgba(13, 148, 136, 0.06) 35%,
+    transparent 74%
+  );
+}
+
+[data-theme='light'] ::-webkit-scrollbar-track { background: #EAF2F8; }
+[data-theme='light'] ::-webkit-scrollbar-thumb { background: #B8CFE2; }
+[data-theme='light'] ::-webkit-scrollbar-thumb:hover { background: #0284C7; }
+
+/* Hide scrollbars cleanly for horizontal mobile chip strips */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 .liquid-glass-tilt {
   transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));

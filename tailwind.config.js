@@ -1,42 +1,43 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: ['class', '[data-theme="dark"]'],
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
-        // Blended 4-Theme Ocean Abyss Palette (Theme 1 anchor + Themes 2/3/4 accents)
-        bg: '#030812',
-        surface: '#07111F',
-        'surface-2': '#0B1829',
+        // Dual-theme semantic palette backed by CSS RGB variables (Dark Abyss + Coastal Daylight)
+        bg: 'rgb(var(--wg-bg) / <alpha-value>)',
+        surface: 'rgb(var(--wg-surface) / <alpha-value>)',
+        'surface-2': 'rgb(var(--wg-surface-2) / <alpha-value>)',
         primary: {
-          DEFAULT: '#00E5FF', // Electric / Sonar Cyan (Themes 1 & 4)
-          hover: '#06B6D4',   // Lagoon Aqua (Theme 3)
-          light: 'rgba(0, 229, 255, 0.14)',
+          DEFAULT: 'rgb(var(--wg-primary) / <alpha-value>)',
+          hover: 'rgb(var(--wg-primary-hover) / <alpha-value>)',
+          light: 'var(--wg-primary-light)',
         },
         cyan: {
-          DEFAULT: '#38BDF8', // Arctic Sky Blue (Theme 2)
-          light: 'rgba(56, 189, 248, 0.15)',
+          DEFAULT: 'rgb(var(--wg-cyan) / <alpha-value>)',
+          light: 'var(--wg-cyan-light)',
         },
         ocean: {
-          DEFAULT: '#0EA5E9', // Deep Ocean Blue (Theme 1)
-          royal: '#3B82F6',   // Trench Royal Blue (Theme 3)
-          indigo: '#A78BFA',  // Deep Current Indigo (Theme 4)
+          DEFAULT: 'rgb(var(--wg-ocean) / <alpha-value>)',
+          royal: '#3B82F6',
+          indigo: '#A78BFA',
         },
-        heading: '#FFFFFF',
-        body: '#E2E8F0',
-        muted: '#94A3B8',
-        border: '#173049',
+        heading: 'rgb(var(--wg-heading) / <alpha-value>)',
+        body: 'rgb(var(--wg-body) / <alpha-value>)',
+        muted: 'rgb(var(--wg-muted) / <alpha-value>)',
+        border: 'rgb(var(--wg-border) / <alpha-value>)',
         success: {
-          DEFAULT: '#2DD4BF', // Seafoam Teal / Sea Glass Mint (Themes 1 & 3)
-          light: 'rgba(45, 212, 191, 0.15)',
+          DEFAULT: 'rgb(var(--wg-success) / <alpha-value>)',
+          light: 'var(--wg-success-light)',
         },
         warning: {
-          DEFAULT: '#F59E0B', // Lighthouse Amber (Theme 2)
-          light: 'rgba(245, 158, 11, 0.16)',
+          DEFAULT: 'rgb(var(--wg-warning) / <alpha-value>)',
+          light: 'var(--wg-warning-light)',
         },
         danger: {
-          DEFAULT: '#EF4444',
-          light: 'rgba(239, 68, 68, 0.17)',
+          DEFAULT: 'rgb(var(--wg-danger) / <alpha-value>)',
+          light: 'var(--wg-danger-light)',
         },
       },
       fontFamily: {
@@ -44,9 +45,9 @@ export default {
         heading: ['Manrope', 'Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        card: '0 12px 34px -12px rgba(0, 4, 14, 0.9), inset 0 1px 0 rgba(125, 211, 252, 0.09)',
-        soft: '0 18px 44px -12px rgba(0, 4, 14, 0.95), 0 0 0 1px rgba(0, 229, 255, 0.25)',
-        glow: '0 0 24px -4px rgba(0, 229, 255, 0.55)',
+        card: 'var(--wg-shadow-card)',
+        soft: 'var(--wg-shadow-soft)',
+        glow: 'var(--wg-shadow-glow)',
       },
     },
   },
