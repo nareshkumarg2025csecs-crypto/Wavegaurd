@@ -31,29 +31,29 @@
   }
 
   [data-theme='light'] {
-    /* Coastal Daylight — Crisp porcelain, marine sky & deep navy ink */
-    --wg-bg: 241 246 251;
-    --wg-surface: 255 255 255;
-    --wg-surface-2: 231 240 248;
+    /* Soft Light-Blue Coastal Sky Theme — Zero dark blue, razor-sharp navy numbers & text */
+    --wg-bg: 224 242 254;
+    --wg-surface: 244 250 255;
+    --wg-surface-2: 214 235 252;
     --wg-primary: 2 132 199;
     --wg-primary-hover: 3 105 161;
-    --wg-primary-light: rgba(2, 132, 199, 0.12);
-    --wg-cyan: 14 165 233;
-    --wg-cyan-light: rgba(14, 165, 233, 0.13);
+    --wg-primary-light: rgba(2, 132, 199, 0.14);
+    --wg-cyan: 2 132 199;
+    --wg-cyan-light: rgba(14, 165, 233, 0.16);
     --wg-ocean: 3 105 161;
-    --wg-heading: 11 30 54;
-    --wg-body: 38 61 86;
-    --wg-muted: 92 115 138;
-    --wg-border: 205 221 236;
+    --wg-heading: 8 36 66;
+    --wg-body: 24 52 84;
+    --wg-muted: 56 88 122;
+    --wg-border: 186 216 240;
     --wg-success: 13 148 136;
-    --wg-success-light: rgba(13, 148, 136, 0.12);
-    --wg-warning: 217 119 6;
-    --wg-warning-light: rgba(217, 119, 6, 0.12);
+    --wg-success-light: rgba(13, 148, 136, 0.14);
+    --wg-warning: 180 83 9;
+    --wg-warning-light: rgba(217, 119, 6, 0.14);
     --wg-danger: 220 38 38;
-    --wg-danger-light: rgba(220, 38, 38, 0.11);
-    --wg-shadow-card: 0 10px 28px -12px rgba(15, 45, 78, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-    --wg-shadow-soft: 0 16px 36px -14px rgba(15, 45, 78, 0.2), 0 0 0 1px rgba(2, 132, 199, 0.18);
-    --wg-shadow-glow: 0 0 22px -6px rgba(2, 132, 199, 0.38);
+    --wg-danger-light: rgba(220, 38, 38, 0.12);
+    --wg-shadow-card: 0 10px 26px -12px rgba(2, 82, 138, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --wg-shadow-soft: 0 16px 34px -14px rgba(2, 82, 138, 0.24), 0 0 0 1px rgba(2, 132, 199, 0.22);
+    --wg-shadow-glow: 0 0 20px -5px rgba(2, 132, 199, 0.42);
   }
 
   html {
@@ -207,15 +207,54 @@
 [data-theme='light'] ::-webkit-scrollbar-thumb { background: #B8CFE2; }
 [data-theme='light'] ::-webkit-scrollbar-thumb:hover { background: #0284C7; }
 
+/* Bulletproof Light-Blue Theme overrides for immediate contrast on Sidebar, Header,
+   Cards, Headings, Numbers & Charts — protects dark photo/map overlays inside .cesium-map-shell */
+[data-theme='light'] html,
+[data-theme='light'] body {
+  background-color: #E0F2FE !important;
+  color: #183454 !important;
+}
+
+[data-theme='light'] .bg-bg { background-color: #E0F2FE; }
+[data-theme='light'] .bg-surface { background-color: #F4FAFF; }
+[data-theme='light'] .bg-surface-2 { background-color: #D6EBFC; }
+[data-theme='light'] .text-heading { color: #082442; }
+[data-theme='light'] .text-body { color: #183454; }
+[data-theme='light'] .text-muted { color: #38587A; }
+[data-theme='light'] .border-border { border-color: #BAD8F0; }
+[data-theme='light'] aside { background-color: #EDF6FD !important; border-right-color: #B8D7F0 !important; }
+[data-theme='light'] header { background-color: rgba(240, 248, 255, 0.95) !important; border-bottom-color: #B8D7F0 !important; }
+[data-theme='light'] .liquid-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(248, 252, 255, 0.96) 0%,
+    rgba(229, 243, 253, 0.96) 100%
+  ) !important;
+  border-color: rgba(2, 132, 199, 0.25) !important;
+}
+[data-theme='light'] .liquid-glass h1,
+[data-theme='light'] .liquid-glass h2,
+[data-theme='light'] .liquid-glass h3,
+[data-theme='light'] .liquid-glass h4,
+[data-theme='light'] main h1,
+[data-theme='light'] main h2,
+[data-theme='light'] main h3,
+[data-theme='light'] main h4 {
+  color: #082442 !important;
+}
+[data-theme='light'] .recharts-legend-item-text { color: #183454 !important; font-weight: 600; }
+[data-theme='light'] .recharts-cartesian-axis-tick-value { font-weight: 600; }
+
 /* Ensure dark slate sub-elements inside main light-mode pages stay crisp & legible,
-   while preserving intentional dark HUD overlays inside .cesium-waveguard-root */
-[data-theme='light'] main .text-slate-200 { color: #1E3A5F; }
-[data-theme='light'] main .text-slate-300 { color: #2D4A6A; }
-[data-theme='light'] main .text-slate-400 { color: #4E6884; }
-[data-theme='light'] main .border-slate-800 { border-color: #D2E1EE; }
-[data-theme='light'] main .border-slate-700 { border-color: #BDD2E5; }
-[data-theme='light'] main .bg-\[\#091529\] { background-color: #EEF5FB; }
-[data-theme='light'] main .bg-\[\#040B18\] { background-color: #FFFFFF; }
+   while preserving intentional dark HUD overlays inside .cesium-map-shell */
+[data-theme='light'] main .text-slate-200 { color: #183454; }
+[data-theme='light'] main .text-slate-300 { color: #234263; }
+[data-theme='light'] main .text-slate-400 { color: #38587A; }
+[data-theme='light'] main .border-slate-800 { border-color: #BAD8F0; }
+[data-theme='light'] main .border-slate-700 { border-color: #9CC5E6; }
+[data-theme='light'] main .bg-\[\#091529\] { background-color: #E3F1FC; }
+[data-theme='light'] main .bg-\[\#040B18\] { background-color: #F4FAFF; }
+[data-theme='light'] main .bg-\[\#040A16\] { background-color: #EDF6FD; }
 
 /* Protect dark tactical map HUDs inside the Cesium 3D globe container in Light Mode */
 [data-theme='light'] .cesium-map-shell .text-slate-200 { color: #E2E8F0; }
@@ -225,6 +264,8 @@
 [data-theme='light'] .cesium-map-shell .border-slate-700 { border-color: #334155; }
 [data-theme='light'] .cesium-map-shell .bg-\[\#091529\] { background-color: #091529; }
 [data-theme='light'] .cesium-map-shell .bg-\[\#040B18\] { background-color: #040B18; }
+[data-theme='light'] .cesium-map-shell .bg-surface { background-color: #07111F; }
+[data-theme='light'] .cesium-map-shell .bg-surface-2 { background-color: #0B1829; }
 [data-theme='light'] .cesium-map-shell .text-heading { color: #FFFFFF; }
 [data-theme='light'] .cesium-map-shell .text-body { color: #E2E8F0; }
 [data-theme='light'] .cesium-map-shell .text-muted { color: #94A3B8; }
