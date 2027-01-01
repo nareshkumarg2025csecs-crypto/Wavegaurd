@@ -5,6 +5,7 @@ import {
   FlatAboutIcon,
   FlatAlertsIcon,
   FlatAnalyticsIcon,
+  FlatArIcon,
   FlatCubeTwinIcon,
   FlatDashboardIcon,
   FlatExplorerIcon,
@@ -151,6 +152,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             360°
           </span>
         </a>
+
+        <NavLink
+          to="/ocean-x-ar"
+          onClick={onCloseMobile}
+          className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-amber-300 bg-[#0A1E33] hover:bg-[#102A47] transition-colors mt-1.5 border border-amber-400/35 hover:border-amber-300/60"
+        >
+          <span className="flex items-center gap-3">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 border border-amber-400/30 transition-transform duration-200 group-hover:scale-105">
+              <FlatArIcon size={22} />
+            </span>
+            <span>OCEAN-X AR</span>
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400 text-[#1b1200]">
+            AR
+          </span>
+        </NavLink>
       </nav>
 
       {/* Bottom Data Mode Footer */}

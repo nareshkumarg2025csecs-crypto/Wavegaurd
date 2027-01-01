@@ -150,3 +150,16 @@ export const FlatOceanIcon: React.FC<FlatIconProps> = ({ className, size = 24 })
     <circle cx="22.5" cy="8.2" r="2.1" fill="#FDE68A" />
   </svg>
 );
+
+export const FlatArIcon: React.FC<FlatIconProps> = ({ className, size = 24 }) => (
+  <svg {...s(size)} className={className} aria-hidden="true">
+    <rect x="3" y="3" width="26" height="26" rx="7" fill="#071C30" />
+    <path d="M7 12V8.5C7 7.67 7.67 7 8.5 7H12" stroke="#00E5FF" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M25 12V8.5C25 7.67 24.33 7 23.5 7H20" stroke="#00E5FF" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M7 20V23.5C7 24.33 7.67 25 8.5 25H12" stroke="#2DD4BF" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M25 20V23.5C25 24.33 24.33 25 23.5 25H20" stroke="#2DD4BF" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M16 9.5L22 13L16 16.5L10 13L16 9.5Z" fill="#F2B729" />
+    <path d="M10 13L16 16.5V22.5L10 19V13Z" fill="#0284C7" />
+    <path d="M22 13L16 16.5V22.5L22 19V13Z" fill="#00E5FF" />
+  </svg>
+);

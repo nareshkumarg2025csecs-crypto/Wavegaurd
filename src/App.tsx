@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { WaveGuardProvider } from './contexts/WaveGuardContext';
@@ -15,6 +15,8 @@ import { LocationPage } from './pages/LocationPage';
 import { OceanDataPage } from './pages/OceanDataPage';
 import { MobileDownloadPage } from './pages/MobileDownloadPage';
 import { MobileGuardAndAlarm } from './components/MobileGuardAndAlarm';
+
+const OceanXArViewer = React.lazy(() => import('./features/ocean-x-ar/components/ARViewer'));
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -40,6 +42,20 @@ export function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/mobile-download" element={<MobileDownloadPage />} />
+            <Route
+              path="/ocean-x-ar"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="min-h-screen bg-[#031120] flex items-center justify-center text-sm text-cyan-300 font-mono">
+                      Loading WAVEGUARD OCEAN-X AR...
+                    </div>
+                  }
+                >
+                  <OceanXArViewer />
+                </Suspense>
+              }
+            />
             <Route
               element={
                 <ProtectedRoute>
