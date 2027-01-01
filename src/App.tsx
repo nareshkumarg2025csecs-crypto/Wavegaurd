@@ -37,7 +37,7 @@ export function App() {
   return (
     <AuthProvider>
       <WaveGuardProvider>
-        <BrowserRouter>
+        <BrowserRouter basename={import.meta.env.BASE_URL}>
           <MobileGuardAndAlarm />
           <Routes>
             <Route path="/login" element={<LoginPage />} />

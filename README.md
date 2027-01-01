@@ -4,6 +4,8 @@
 
 WaveGuard is a responsive engineering dashboard for a small-scale Wave Energy Converter (WEC) prototype. It monitors a floating buoy driving a DC motor generator in a wave tank using an ESP32, an ultrasonic water-surface sensor, an MPU6050 IMU, and an INA219 voltage/current sensor.
 
+For the complete project report—including implemented screens, system architecture, data flows, backend APIs, ocean and location features, limitations, and setup—see [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
+
 ## Tech Stack
 - **Frontend:** React (Vite) + TypeScript, Tailwind CSS, React Router
 - **Charts & Icons:** Recharts, Lucide React
