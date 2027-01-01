@@ -8,4 +8,10 @@ export default defineConfig({
     host: true,
     port: 5173,
   },
+  preview: {
+    host: '127.0.0.1',
+    port: 4173,
+    strictPort: true,
+    allowedHosts: ['.trycloudflare.com'],
+  },
 })

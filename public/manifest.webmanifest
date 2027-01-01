@@ -1,7 +1,7 @@
 {
-  "name": "WAVEGUARD Mobile — Ocean Energy & Wave Alarm",
+  "name": "WAVEGUARD Mobile — Ocean Energy & AR",
   "short_name": "WAVEGUARD",
-  "description": "Mobile digital twin, live ocean ship tracker, extreme/rough wave surge alarm & watermarked emergency lab reporting.",
+  "description": "Mobile digital twin, live ocean ship tracker, extreme/rough wave surge alarm, watermarked emergency lab reporting & Seabased S2.7 AR.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,0 +1,23 @@
+# Render.com Free Blueprint for WAVEGUARD FastAPI Backend
+# Deploy at: https://dashboard.render.com/blueprints
+services:
+  - type: web
+    name: waveguard-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/ocean/status
+    envVars:
+      # SQLite lets the free tier start with zero external DB setup.
+      # Switch to "mysql" and set MYSQL_* vars to use a free managed MySQL host.
+      - key: DB_ENGINE
+        value: sqlite
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: DEVICE_API_KEY
+        generateValue: true
+      - key: AUTH_TOKEN_SECRET
+        generateValue: true
+      - key: GOOGLE_GEOLOCATION_API_KEY
+        sync: false

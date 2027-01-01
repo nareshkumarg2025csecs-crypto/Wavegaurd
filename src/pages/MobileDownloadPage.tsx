@@ -5,6 +5,9 @@ const API_BASE =
   (import.meta.env.VITE_POSITIONING_API_URL as string | undefined)?.replace(/\/+$/, '') ||
   `${window.location.protocol}//${window.location.hostname}:8008`;
 
+const OCEANX_APK_URL =
+  (import.meta.env.VITE_OCEANX_APK_URL as string | undefined)?.trim() || '';
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -181,6 +184,42 @@ export const MobileDownloadPage: React.FC = () => {
             </p>
           </div>
         )}
+        <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-amber-300">Native Android AR App (Seabased S2.7)</span>
+            <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-extrabold text-[#1b1200]">
+              APK
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-300 leading-relaxed">
+            Install the standalone ARCore Android app for 1:1 full-scale floor placement, underwater X-Ray, Cutaway &amp; offline bundled GLBs.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {OCEANX_APK_URL ? (
+              <a
+                href={OCEANX_APK_URL}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-[#1b1200] hover:bg-amber-300"
+              >
+                <Download size={13} />
+                Download Android AR APK
+              </a>
+            ) : (
+              <a
+                href="/ocean-x-ar"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#030A14] px-3 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-amber-500/15"
+              >
+                Open WebXR AR Viewer →
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => void handlePwaInstall()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-[#030A14] px-3 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary/10"
+            >
+              Install Web App (PWA)
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
