@@ -66,11 +66,11 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     return (
       <div className="rounded-2xl bg-surface border border-border p-4 shadow-card animate-pulse">
         <div className="flex items-center justify-between">
-          <div className="h-3.5 w-20 rounded bg-white/10" />
-          <div className="h-9 w-9 rounded-xl bg-white/5" />
+          <div className="h-3.5 w-20 rounded bg-surface-2" />
+          <div className="h-9 w-9 rounded-xl bg-surface-2" />
         </div>
-        <div className="mt-4 h-7 w-24 rounded bg-white/10" />
-        <div className="mt-3 h-7 w-full rounded bg-white/5" />
+        <div className="mt-4 h-7 w-24 rounded bg-surface-2" />
+        <div className="mt-3 h-7 w-full rounded bg-surface-2" />
       </div>
     );
   }

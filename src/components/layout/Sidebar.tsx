@@ -40,7 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const { unreadAlertsCount, mode, isOffline } = useWaveGuard();
 
   const navContent = (
-    <div className="flex h-full flex-col bg-[#040A16] border-r border-border">
+    <div className="flex h-full flex-col bg-surface border-r border-border transition-colors duration-200">
       {/* Brand Header */}
       <div className="flex items-center justify-between px-4 py-4 border-b border-border/80">
         <div className="flex items-center gap-3">
@@ -81,14 +81,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   'group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-all border',
                   isActive
                     ? 'bg-primary-light text-primary border-primary/35 shadow-[inset_0_0_20px_rgba(0,229,255,0.08)]'
-                    : 'text-body border-transparent hover:bg-white/5 hover:text-heading'
+                    : 'text-body border-transparent hover:bg-primary-light/45 hover:text-heading'
                 )
               }
             >
               {() => (
                 <>
                   <span className="flex items-center gap-3">
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] border border-white/[0.07] transition-transform duration-200 group-hover:scale-105">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 border border-border/80 transition-transform duration-200 group-hover:scale-105">
                       <Icon size={22} />
                     </span>
                     <span>{item.label}</span>
@@ -110,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-heading bg-surface-2 hover:bg-primary-light/50 transition-colors mt-2 border border-border hover:border-primary/35"
         >
           <span className="flex items-center gap-3">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] border border-white/[0.08] transition-transform duration-200 group-hover:scale-105">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 border border-border transition-transform duration-200 group-hover:scale-105">
               <FlatGlobeIcon size={22} />
             </span>
             <span>3D World Globe</span>
@@ -126,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-primary bg-primary-light/70 hover:bg-primary-light transition-colors mt-1.5 border border-primary/30"
         >
           <span className="flex items-center gap-3">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] border border-primary/25 transition-transform duration-200 group-hover:scale-105">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 border border-primary/25 transition-transform duration-200 group-hover:scale-105">
               <FlatCubeTwinIcon size={22} />
             </span>
             <span>3D Digital Twin</span>
@@ -142,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-heading bg-bg hover:bg-primary-light/50 transition-colors mt-1.5 border border-border hover:border-primary/25"
         >
           <span className="flex items-center gap-3">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] border border-white/[0.08] transition-transform duration-200 group-hover:scale-105">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 border border-border transition-transform duration-200 group-hover:scale-105">
               <FlatExplorerIcon size={22} />
             </span>
             <span>3D Explorer</span>

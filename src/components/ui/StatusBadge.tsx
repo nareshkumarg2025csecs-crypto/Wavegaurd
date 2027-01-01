@@ -20,7 +20,7 @@ const DEVICE_STATUS_STYLES: Record<DeviceStatus, { label: string; badge: string;
   },
   offline: {
     label: 'Offline',
-    badge: 'bg-white/5 text-muted border-border',
+    badge: 'bg-surface-2 text-muted border-border',
     dot: 'bg-slate-500',
   },
 };

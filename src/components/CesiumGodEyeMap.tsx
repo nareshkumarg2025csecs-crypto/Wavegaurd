@@ -2102,8 +2102,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
     <div
       ref={wrapperRef}
       className={cn(
-        'relative rounded-xl border border-primary/30 bg-[#020611] overflow-hidden select-none',
-        fullscreen ? 'w-screen h-screen rounded-none border-none' : 'h-[540px] sm:h-[620px]'
+        'cesium-map-shell relative rounded-xl border border-primary/30 bg-[#020611] overflow-hidden select-none',
+        fullscreen ? 'w-screen h-screen rounded-none border-none' : 'h-[500px] sm:h-[620px]'
       )}
     >
       <div ref={containerRef} className="w-full h-full cesium-waveguard-host" />

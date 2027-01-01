@@ -207,6 +207,29 @@
 [data-theme='light'] ::-webkit-scrollbar-thumb { background: #B8CFE2; }
 [data-theme='light'] ::-webkit-scrollbar-thumb:hover { background: #0284C7; }
 
+/* Ensure dark slate sub-elements inside main light-mode pages stay crisp & legible,
+   while preserving intentional dark HUD overlays inside .cesium-waveguard-root */
+[data-theme='light'] main .text-slate-200 { color: #1E3A5F; }
+[data-theme='light'] main .text-slate-300 { color: #2D4A6A; }
+[data-theme='light'] main .text-slate-400 { color: #4E6884; }
+[data-theme='light'] main .border-slate-800 { border-color: #D2E1EE; }
+[data-theme='light'] main .border-slate-700 { border-color: #BDD2E5; }
+[data-theme='light'] main .bg-\[\#091529\] { background-color: #EEF5FB; }
+[data-theme='light'] main .bg-\[\#040B18\] { background-color: #FFFFFF; }
+
+/* Protect dark tactical map HUDs inside the Cesium 3D globe container in Light Mode */
+[data-theme='light'] .cesium-map-shell .text-slate-200 { color: #E2E8F0; }
+[data-theme='light'] .cesium-map-shell .text-slate-300 { color: #CBD5E1; }
+[data-theme='light'] .cesium-map-shell .text-slate-400 { color: #94A3B8; }
+[data-theme='light'] .cesium-map-shell .border-slate-800 { border-color: #1E293B; }
+[data-theme='light'] .cesium-map-shell .border-slate-700 { border-color: #334155; }
+[data-theme='light'] .cesium-map-shell .bg-\[\#091529\] { background-color: #091529; }
+[data-theme='light'] .cesium-map-shell .bg-\[\#040B18\] { background-color: #040B18; }
+[data-theme='light'] .cesium-map-shell .text-heading { color: #FFFFFF; }
+[data-theme='light'] .cesium-map-shell .text-body { color: #E2E8F0; }
+[data-theme='light'] .cesium-map-shell .text-muted { color: #94A3B8; }
+[data-theme='light'] .cesium-map-shell .text-primary { color: #00E5FF; }
+
 /* Hide scrollbars cleanly for horizontal mobile chip strips */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
