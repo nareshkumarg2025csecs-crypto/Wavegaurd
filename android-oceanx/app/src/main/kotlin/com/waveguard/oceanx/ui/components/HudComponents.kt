@@ -516,10 +516,12 @@ fun ComponentDetailSheet(
 fun EnergyFlowPanel(
     visible: Boolean,
     waveHeightM: Float,
+    waterDepthM: Float,
     simulatedKw: Float,
     activeStep: Int,
     unitCount: Int,
     onWaveHeightChange: (Float) -> Unit,
+    onWaterDepthChange: (Float) -> Unit,
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
         Column(
@@ -591,6 +593,21 @@ fun EnergyFlowPanel(
                 colors = SliderDefaults.colors(
                     thumbColor = OceanXColors.Teal,
                     activeTrackColor = OceanXColors.Teal,
+                ),
+            )
+            Text(
+                "Water Depth: ${"%.0f".format(waterDepthM)} m (Spec: 20–35 m)",
+                color = OceanXColors.Cyan,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Slider(
+                value = waterDepthM,
+                onValueChange = onWaterDepthChange,
+                valueRange = S27Specs.MIN_WATER_DEPTH_M..S27Specs.MAX_WATER_DEPTH_M,
+                colors = SliderDefaults.colors(
+                    thumbColor = OceanXColors.Cyan,
+                    activeTrackColor = OceanXColors.Cyan,
                 ),
             )
         }

@@ -78,6 +78,7 @@ fun OceanXArScreen() {
     var scalePreset by remember { mutableStateOf(ScalePreset.FULL_1_1) }
     var scaleFactor by remember { mutableFloatStateOf(1.0f) }
     var waveHeightM by remember { mutableFloatStateOf(1.6f) }
+    var waterDepthM by remember { mutableFloatStateOf(S27Specs.DEFAULT_WATER_DEPTH_M) }
     var energyFlowOn by remember { mutableStateOf(true) }
     var showHotspots by remember { mutableStateOf(false) }
     var showFarm by remember { mutableStateOf(false) }
@@ -181,6 +182,7 @@ fun OceanXArScreen() {
                     SeabasedS27Assembly(
                         mode = mode,
                         scaleFactor = scaleFactor,
+                        waterDepthM = waterDepthM,
                         wavePhaseRad = wavePhase,
                         waveHeightM = waveHeightM,
                         energyFlowOn = energyFlowOn,
@@ -233,10 +235,12 @@ fun OceanXArScreen() {
             EnergyFlowPanel(
                 visible = placedAnchor != null && energyFlowOn && selectedPart == null,
                 waveHeightM = waveHeightM,
+                waterDepthM = waterDepthM,
                 simulatedKw = simKw,
                 activeStep = activeStep,
                 unitCount = if (showFarm) 1 + PROPOSED_FARM_UNITS.size else 1,
                 onWaveHeightChange = { waveHeightM = it },
+                onWaterDepthChange = { waterDepthM = it },
             )
             ComponentDetailSheet(
                 component = selectedPart,

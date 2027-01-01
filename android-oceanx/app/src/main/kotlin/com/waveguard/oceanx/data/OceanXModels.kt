@@ -41,11 +41,11 @@ enum class ComponentId(
     val detail: String,
 ) {
     BUOY(
-        title = "Octagonal Steel Surface Buoy",
+        title = "Yellow Open-Top Surface Buoy",
         basis = DataBasis.PUBLISHED_SPEC,
         dimensions = "6.1 m max width × 2.0 m height • 4.4 t",
         role = "Captures surface wave heave energy and transfers vertical force downward.",
-        detail = "Low-profile beveled 8-sided marine-yellow steel float with recessed deck well, radial bulkheads, fender rub-strake, and underside clevis shackle.",
+        detail = "Safety-yellow open-top chamfered steel buoy with white corner fender pods, draped safety rope, A-frame telemetry/AIS mast, beacon strobe, and underside clevis shackle.",
     ),
     TETHER(
         title = "Mechanical Transmission Line",
@@ -55,11 +55,11 @@ enum class ComponentId(
         detail = "Vertical armored steel tether linking the buoy shackle to the generator top seal. Visual line diameter and length are illustrative.",
     ),
     GUIDE_COLLAR(
-        title = "Top Elastomer Guide / Seal Collar",
-        basis = DataBasis.ILLUSTRATIVE_CUTAWAY,
-        dimensions = "Flanged seal entry atop flat generator head",
+        title = "Black Bell-Mouth Guide Funnel",
+        basis = DataBasis.PUBLISHED_SPEC,
+        dimensions = "Flared conical entry atop flat SG33 head",
         role = "Guides vertical line entry cleanly into the submerged generator chamber.",
-        detail = "Illustrative reconstruction inspired by Seabased S2.7 imagery showing a compact marine-green entry guide mounted on a bolted flat pressure head.",
+        detail = "Matte-black flared conical bell-mouth funnel with bolted steel mounting flange and external side sensor/hydraulic whip conduit matching the SG33 unit.",
     ),
     SHELL_FRONT(
         title = "Linear Generator Hull (Front Half)",
@@ -76,11 +76,11 @@ enum class ComponentId(
         detail = "Remains opaque during Cutaway mode so users inspect internal components inside an accurate structural cross-section.",
     ),
     FINS(
-        title = "Structural & Cooling Guide Fins",
+        title = "Horizontal Circular Flange Fins",
         basis = DataBasis.PUBLISHED_SPEC,
-        dimensions = "2.3 m max diameter including 4 fins",
-        role = "Adds structural rigidity, hydrodynamic stability, and heat dissipation.",
-        detail = "Four squared-off vertical industrial steel fins with top/bottom reinforcing caps spanning the published 2.3 m maximum diameter.",
+        dimensions = "2.3 m max diameter • 1.3 m main pipe Ø",
+        role = "Adds hydrodynamic stability, structural rigidity, and heat dissipation.",
+        detail = "Four large horizontal circular annular flange discs stacked along the lower half of the SG33/S2.7 hull expanding diameter from 1.3 m to exactly 2.3 m, plus mid-height hoisting retainer ring.",
     ),
     STATOR(
         title = "Copper Stator Windings",
@@ -111,11 +111,11 @@ enum class ComponentId(
         detail = "Heavy rectangular concrete gravity plate with lifting pad-eyes, circular steel pedestal collar, and 8 gusset brackets.",
     ),
     SUBSEA_CABLE(
-        title = "Subsea Electrical Export Cable",
+        title = "Subsea Umbilical & Switchgear Hub",
         basis = DataBasis.ILLUSTRATIVE_CUTAWAY,
-        dimensions = "Armored cable + seabed junction boot",
-        role = "Routes generated electrical output toward offshore collection infrastructure.",
-        detail = "Animated cyan pulses visualize conceptual power flow during wave motion (this AR app does not generate real electricity).",
+        dimensions = "Armored cable + tubular steel seabed hub",
+        role = "Routes generated electrical power into the subsea switchgear/collection hub cage.",
+        detail = "Chartreuse-yellow tubular steel A-frame switchgear cage with wet-mate connectors and armored seabed umbilical cables (this AR app does not generate real electricity).",
     ),
 }
 
@@ -144,10 +144,11 @@ val PROPOSED_FARM_UNITS = listOf(
 object S27Specs {
     const val RATED_POWER_KW = 100f
     const val MIN_OPERATING_WAVE_M = 0.3f
-    const val WATER_Y_M = 14.5f
-    const val BUOY_BASE_Y_M = WATER_Y_M - 0.82f
+    const val MIN_WATER_DEPTH_M = 20.0f
+    const val MAX_WATER_DEPTH_M = 35.0f
+    const val DEFAULT_WATER_DEPTH_M = 20.0f
     const val GEN_TOP_Y_M = 8.95f
-    const val TETHER_BOTTOM_Y_M = GEN_TOP_Y_M + 0.72f
+    const val TETHER_BOTTOM_Y_M = GEN_TOP_Y_M + 1.05f
     const val CONTINUOUS_1H_KWH = 100
     const val CONTINUOUS_24H_KWH = 2400
     const val CONTINUOUS_30D_KWH = 72000
