@@ -53,30 +53,30 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur border-b border-border px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur border-b border-border px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 transition-colors duration-200">
       {/* Left: mobile menu + search */}
-      <div className="flex items-center gap-3 flex-1 max-w-md">
+      <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-md">
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="lg:hidden rounded-xl p-2 text-body hover:bg-bg border border-border"
+          className="lg:hidden shrink-0 rounded-xl p-2 text-body hover:bg-bg border border-border"
           aria-label="Open navigation menu"
         >
-          <Menu size={20} strokeWidth={1.8} />
+          <Menu size={18} strokeWidth={1.8} />
         </button>
 
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-0">
           <Search
-            size={17}
+            size={16}
             strokeWidth={1.8}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+            className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
           />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search telemetry, alerts, reports..."
-            className="w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 py-2 text-sm text-heading placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none transition-colors"
+            placeholder="Search telemetry..."
+            className="w-full rounded-xl border border-border bg-surface-2 pl-8 sm:pl-9 pr-2.5 sm:pr-3 py-1.5 sm:py-2 text-xs sm:text-sm text-heading placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none transition-colors"
           />
         </div>
       </div>
@@ -124,6 +124,15 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
             {isLight ? <FlatSunThemeIcon size={16} /> : <FlatMoonThemeIcon size={16} />}
           </span>
         </button>
+
+        {/* Compact mobile Live dot */}
+        <span
+          className={cn(
+            'sm:hidden inline-flex h-2.5 w-2.5 rounded-full shrink-0',
+            isOffline ? 'bg-danger' : 'bg-success shadow-[0_0_8px_rgb(var(--wg-success)/0.85)]'
+          )}
+          title={isOffline ? 'Offline' : 'Live streaming'}
+        />
 
         {/* Live / Offline Status Pill */}
         <div

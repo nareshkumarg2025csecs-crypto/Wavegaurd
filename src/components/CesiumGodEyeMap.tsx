@@ -2119,9 +2119,9 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         </div>
       </div>
 
-      {/* Top-left Feed Status & 25-Layer Ocean Panel */}
-      <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-1.5 pointer-events-none">
-        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      {/* Top-left Feed Status & Scrollable Mobile-Friendly Ocean Toolbar */}
+      <div className="absolute top-2.5 sm:top-3 left-2.5 sm:left-3 right-2.5 sm:right-auto z-20 flex flex-col items-start gap-1.5 pointer-events-none">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pointer-events-auto max-w-full overflow-x-auto no-scrollbar pb-0.5 [&>*]:shrink-0">
           <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#040B18]/95 border border-primary/45 px-2.5 py-1 text-[10px] font-mono font-bold text-primary shadow-lg">
             <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
             {viewMode === '2d' ? '2D • CESIUM' : '3D • CESIUM'}
@@ -2803,7 +2803,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
 
       {/* Left-Side Separate Ocean Depth, Ocean Modes, Megatsunamis, Element Inspector & Selected Port Card */}
       {(showDepthPanel || showOceanModes || showTsunamis || (showPorts && selectedPort) || selectedElement) && (
-        <div className="absolute bottom-14 left-3 z-20 flex flex-col gap-2 max-w-[330px] pointer-events-auto">
+        <div className="absolute bottom-14 left-2.5 sm:left-3 z-20 flex flex-col gap-2 w-[calc(100%-64px)] sm:w-auto sm:max-w-[335px] max-h-[45%] sm:max-h-[70%] overflow-y-auto no-scrollbar pointer-events-auto">
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
               <div className="flex items-start justify-between gap-2">
@@ -3192,7 +3192,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       )}
 
       {/* Bottom-left Telemetry Readout */}
-      <div className="absolute bottom-7 left-3 z-20 rounded-lg bg-[#040B18]/95 border border-border px-2.5 py-1 text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5 pointer-events-none shadow-lg">
+      <div className="absolute bottom-7 left-2.5 sm:left-3 z-20 max-w-[calc(100%-60px)] rounded-lg bg-[#040B18]/95 border border-border px-2 sm:px-2.5 py-1 text-[9px] sm:text-[10px] font-mono text-slate-300 flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-0.5 pointer-events-none shadow-lg">
         <span>
           <strong className="text-primary">+ AIM</strong>{' '}
           {aimCoords ? `${aimCoords.lat.toFixed(5)}, ${aimCoords.lng.toFixed(5)}` : '—'}
@@ -3204,7 +3204,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         {showGlobalShips && (
           <span><strong className="text-[#00B8FF]">▣ SHIPS</strong> {visibleAisVessels.length}</span>
         )}
-        <span className="text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
+        <span className="hidden sm:inline text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
 
       {showTsunamiSpace && loadState === 'ready' && (

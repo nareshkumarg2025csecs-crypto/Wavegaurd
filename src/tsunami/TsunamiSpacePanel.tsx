@@ -199,7 +199,7 @@ export const TsunamiSpacePanel: React.FC<TsunamiSpacePanelProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto absolute top-14 right-3 z-30 w-[332px] max-w-[92vw] max-h-[calc(100%-78px)] flex flex-col rounded-xl bg-[#040B18] border border-red-400/65 shadow-2xl text-[10px] font-mono overflow-hidden">
+    <div className="pointer-events-auto absolute top-14 left-2.5 sm:left-auto right-2.5 sm:right-3 z-30 w-auto sm:w-[332px] max-h-[56%] sm:max-h-[calc(100%-78px)] flex flex-col rounded-xl bg-[#040B18] border border-red-400/65 shadow-2xl text-[10px] font-mono overflow-hidden">
       {/* Header */}
       <div className="p-2.5 bg-[#0A0814] border-b border-red-500/35 flex items-start justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5">

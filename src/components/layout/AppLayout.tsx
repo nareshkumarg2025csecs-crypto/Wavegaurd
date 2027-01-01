@@ -25,17 +25,17 @@ export const AppLayout: React.FC = () => {
       <div className="lg:pl-64 flex flex-col min-h-screen relative z-10">
         <TopBar onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto space-y-6">
+        <main className="flex-1 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 max-w-[1440px] w-full mx-auto space-y-4 sm:space-y-6">
           {error && (
-            <div className="rounded-2xl border border-danger/30 bg-danger-light px-4 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-sm text-danger font-medium">
-                <AlertTriangle size={18} strokeWidth={1.8} />
+            <div className="rounded-2xl border border-danger/30 bg-danger-light px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 text-xs sm:text-sm text-danger font-medium">
+                <AlertTriangle size={18} strokeWidth={1.8} className="shrink-0" />
                 <span>{error}</span>
               </div>
               <button
                 type="button"
                 onClick={refreshAll}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-surface px-3 py-1.5 text-xs font-semibold text-heading border border-border hover:bg-bg"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-surface px-3 py-1.5 text-xs font-semibold text-heading border border-border hover:bg-bg self-start sm:self-auto"
               >
                 <RefreshCw size={14} strokeWidth={1.8} />
                 Retry
@@ -44,12 +44,12 @@ export const AppLayout: React.FC = () => {
           )}
 
           {isOffline && (
-            <div className="rounded-2xl border border-warning/35 bg-warning-light px-4 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-sm text-heading">
-                <AlertTriangle size={18} strokeWidth={1.8} className="text-warning shrink-0" />
+            <div className="rounded-2xl border border-warning/35 bg-warning-light px-3.5 sm:px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-heading">
+                <AlertTriangle size={18} strokeWidth={1.8} className="text-warning shrink-0 mt-0.5 sm:mt-0" />
                 <div>
                   <span className="font-semibold">No telemetry received from {selectedDeviceId}</span>
-                  <span className="text-body ml-1.5">
+                  <span className="text-body ml-1 sm:ml-1.5">
                     — Device appears offline (no data for 10+ seconds). Waiting for ESP32 stream...
                   </span>
                 </div>
