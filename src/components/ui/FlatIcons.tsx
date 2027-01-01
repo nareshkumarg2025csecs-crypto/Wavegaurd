@@ -614,3 +614,34 @@ export const FlatShipIcon: FlatIconComponent = (p) => (
     <path d="M4 27.5C7.5 25.5 10.5 25.5 13 27.5C15.5 25.5 18.5 25.5 21 27.5C23.5 25.5 26 25.5 28 27" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" />
   </svg>
 );
+
+// ─── Attractive TopBar Light / Dark Theme Toggle Flat Icons ───────────────────
+export const FlatSunThemeIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <circle cx="16" cy="16" r="7" fill="#F59E0B" />
+    <circle cx="16" cy="16" r="4.8" fill="#FDE047" />
+    <circle cx="14.3" cy="14.2" r="1.5" fill="#FEF9C3" />
+    <path
+      d="M16 3.5V6.6M16 25.4V28.5M3.5 16H6.6M25.4 16H28.5M7.2 7.2L9.4 9.4M22.6 22.6L24.8 24.8M24.8 7.2L22.6 9.4M9.4 22.6L7.2 24.8"
+      stroke="#F59E0B"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const FlatMoonThemeIcon: FlatIconComponent = (p) => (
+  <svg {...svgProps(p)}>
+    <path
+      d="M21.5 19.8A9.8 9.8 0 0 1 12.2 10.5C12.2 8.4 12.8 6.5 13.8 4.8A10.8 10.8 0 1 0 27.2 18.2C25.5 19.2 23.6 19.8 21.5 19.8Z"
+      fill="#00E5FF"
+    />
+    <path
+      d="M18.6 18.4A8 8 0 0 1 12.2 11.4C10.5 13.2 10.3 16.5 12.6 19.1C14.7 21.4 17.5 21.4 18.6 18.4Z"
+      fill="#38BDF8"
+      opacity="0.55"
+    />
+    <path d="M23.5 7.2L24.1 9L25.9 9.6L24.1 10.2L23.5 12L22.9 10.2L21.1 9.6L22.9 9L23.5 7.2Z" fill="#FEF08A" />
+    <circle cx="27" cy="14" r="1.2" fill="#E0F2FE" />
+  </svg>
+);

@@ -1,6 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, LogOut, Menu, Search, User, Wifi, WifiOff } from '../ui/FlatIcons';
+import {
+  ChevronDown,
+  FlatMoonThemeIcon,
+  FlatSunThemeIcon,
+  LogOut,
+  Menu,
+  Search,
+  User,
+  Wifi,
+  WifiOff,
+} from '../ui/FlatIcons';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useWaveGuard } from '../../contexts/WaveGuardContext';
 import { cn } from '../../lib/utils';
 
@@ -10,6 +21,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
   const { user, signOut } = useAuth();
+  const { isLight, toggleTheme } = useTheme();
   const {
     devices,
     selectedDeviceId,
@@ -69,8 +81,50 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobileMenu }) => {
         </div>
       </div>
 
-      {/* Right: Live status pill, device selector, user menu */}
-      <div className="flex items-center gap-2.5 sm:gap-3">
+      {/* Right: Theme toggle, Live status pill, device selector, user menu */}
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Attractive Animated Sun / Moon Theme Switch */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          role="switch"
+          aria-checked={isLight}
+          aria-label={isLight ? 'Switch to Dark Abyss theme' : 'Switch to Coastal Daylight theme'}
+          title={isLight ? 'Light mode ON — click for Dark Abyss' : 'Dark mode ON — click for Light mode'}
+          className={cn(
+            'wg-switch-track relative inline-flex h-8 w-[58px] shrink-0 items-center rounded-full border p-0.5 cursor-pointer active:scale-95',
+            isLight
+              ? 'bg-gradient-to-r from-sky-200 via-amber-100 to-sky-100 border-amber-400/70 shadow-[0_0_16px_-4px_rgba(245,158,11,0.65)]'
+              : 'bg-gradient-to-r from-[#071527] via-[#0B2340] to-[#081A30] border-primary/50 shadow-[0_0_16px_-4px_rgba(0,229,255,0.5)]'
+          )}
+        >
+          <span
+            className={cn(
+              'pointer-events-none flex w-full items-center justify-between px-1.5',
+              'transition-opacity duration-200'
+            )}
+          >
+            <FlatSunThemeIcon
+              size={14}
+              className={cn('transition-opacity duration-200', isLight ? 'opacity-20' : 'opacity-65')}
+            />
+            <FlatMoonThemeIcon
+              size={14}
+              className={cn('transition-opacity duration-200', isLight ? 'opacity-60' : 'opacity-20')}
+            />
+          </span>
+          <span
+            className={cn(
+              'wg-switch-thumb absolute left-[3px] top-[3px] flex h-[24px] w-[24px] items-center justify-center rounded-full shadow-md',
+              isLight
+                ? 'translate-x-[26px] bg-white border border-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.55)]'
+                : 'translate-x-0 bg-[#041020] border border-primary/60 shadow-[0_0_12px_rgba(0,229,255,0.5)]'
+            )}
+          >
+            {isLight ? <FlatSunThemeIcon size={16} /> : <FlatMoonThemeIcon size={16} />}
+          </span>
+        </button>
+
         {/* Live / Offline Status Pill */}
         <div
           className={cn(
