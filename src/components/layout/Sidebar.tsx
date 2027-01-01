@@ -151,6 +151,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             360°
           </span>
         </a>
+
+        <a
+          href="/mega-wec.html"
+          onClick={onCloseMobile}
+          className="group flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-heading bg-gradient-to-r from-primary-light/70 to-success-light/60 hover:from-primary-light hover:to-success-light transition-colors mt-1.5 border border-primary/35"
+        >
+          <span className="flex items-center gap-3">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 border border-primary/30 transition-transform duration-200 group-hover:scale-105">
+              <FlatOceanIcon size={22} />
+            </span>
+            <span>Mega-WEC AR</span>
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-primary text-[#030A14]">
+            AR
+          </span>
+        </a>
       </nav>
 
       {/* Bottom Data Mode Footer */}

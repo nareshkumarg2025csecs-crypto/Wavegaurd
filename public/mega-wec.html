@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>WaveGuard — Mega-Scale Offshore WEC AR &amp; Concept Lab</title>
+    <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png?v=2" />
+    <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+    <style>
+      :root {
+        --bg: #030914;
+        --panel: rgba(5, 14, 28, 0.88);
+        --panel-solid: #061326;
+        --border: rgba(56, 189, 248, 0.28);
+        --heading: #f8fafc;
+        --body: #cbd5e1;
+        --muted: #94a3b8;
+        --accent: #00e5ff;
+        --teal: #2dd4bf;
+        --amber: #f59e0b;
+        --danger: #f43f5e;
+      }
+      html[data-theme='light'] {
+        --bg: #dceefa;
+        --panel: rgba(244, 250, 255, 0.92);
+        --panel-solid: #f4faff;
+        --border: rgba(2, 132, 199, 0.30);
+        --heading: #082442;
+        --body: #1e3a5f;
+        --muted: #426282;
+        --accent: #0284c7;
+        --teal: #0d9488;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--body);
+        overflow: hidden;
+        height: 100vh;
+        width: 100vw;
+      }
+      #scene-root { position: fixed; inset: 0; z-index: 1; }
+      .hud {
+        background: var(--panel);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: 0 14px 36px -14px rgba(0, 8, 22, 0.65);
+      }
+      .top-bar {
+        position: fixed; top: 12px; left: 12px; right: 12px; z-index: 10;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 8px; pointer-events: none;
+      }
+      .top-bar > * { pointer-events: auto; }
+      .brand {
+        display: flex; align-items: center; gap: 10px;
+        padding: 8px 14px;
+      }
+      .brand img { width: 28px; height: 28px; }
+      .brand h1 { font-size: 14px; font-weight: 800; color: var(--heading); letter-spacing: 0.02em; }
+      .brand p { font-size: 10px; color: var(--muted); }
+      .badge {
+        font-size: 9px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+        padding: 2px 7px; border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45);
+      }
+      html[data-theme='light'] .badge { color: #b45309; background: rgba(245, 158, 11, 0.18); }
+      .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      button, a.btn-link {
+        font-family: inherit; cursor: pointer; text-decoration: none;
+        display: inline-flex; align-items: center; gap: 6px;
+        font-size: 11px; font-weight: 700;
+        padding: 7px 11px; border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--panel); color: var(--heading);
+        transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+      }
+      button:hover, a.btn-link:hover { border-color: var(--accent); transform: translateY(-1px); }
+      button.active {
+        background: var(--accent); color: #03101e; border-color: var(--accent);
+        box-shadow: 0 0 18px -4px rgba(0, 229, 255, 0.75);
+      }
+      html[data-theme='light'] button.active { color: #ffffff; }
+      button.ar-cta {
+        background: linear-gradient(135deg, #00e5ff, #0ea5e9);
+        color: #02101e; border-color: #7df3ff;
+        box-shadow: 0 0 22px -4px rgba(0, 229, 255, 0.8);
+      }
+      button.danger-btn { border-color: rgba(244, 63, 94, 0.55); color: #fda4af; }
+      html[data-theme='light'] button.danger-btn { color: #be123c; }
+      button.danger-btn.active { background: #f43f5e; color: #fff; border-color: #fda4af; }
+      .left-panel {
+        position: fixed; left: 12px; top: 76px; z-index: 10;
+        width: 286px; max-width: calc(100vw - 24px); max-height: calc(100vh - 150px);
+        overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+      }
+      .right-panel {
+        position: fixed; right: 12px; top: 76px; z-index: 10;
+        width: 256px; max-width: calc(100vw - 24px);
+        padding: 12px; display: flex; flex-direction: column; gap: 8px;
+      }
+      .sec-label {
+        font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em;
+        text-transform: uppercase; color: var(--accent);
+      }
+      .arch-btn {
+        width: 100%; justify-content: space-between; text-align: left;
+        flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px;
+      }
+      .arch-btn small { font-size: 10px; font-weight: 500; opacity: 0.8; }
+      .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .stat-card {
+        border: 1px solid var(--border); border-radius: 10px;
+        padding: 7px 8px; background: rgba(14, 165, 233, 0.06);
+      }
+      .stat-card .k { font-size: 9px; color: var(--muted); text-transform: uppercase; }
+      .stat-card .v { font-size: 15px; font-weight: 800; color: var(--heading); margin-top: 2px; font-variant-numeric: tabular-nums; }
+      .stat-card .u { font-size: 9.5px; color: var(--accent); font-weight: 600; }
+      select {
+        width: 100%; padding: 7px 9px; border-radius: 10px;
+        background: var(--panel-solid); color: var(--heading);
+        border: 1px solid var(--border); font-size: 11px; font-weight: 600;
+      }
+      .bottom-bar {
+        position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+        display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: calc(100vw - 24px);
+        gap: 6px; padding: 6px;
+      }
+      .bottom-bar button { white-space: nowrap; flex-shrink: 0; font-size: 10.5px; padding: 6px 10px; }
+      .modal-bg {
+        position: fixed; inset: 0; z-index: 40;
+        display: none; align-items: center; justify-content: center;
+        background: rgba(2, 8, 20, 0.82); backdrop-filter: blur(8px); padding: 14px;
+      }
+      .modal-bg.open { display: flex; }
+      .modal {
+        width: min(680px, 100%); max-height: 90vh; overflow-y: auto;
+        padding: 16px; display: flex; flex-direction: column; gap: 10px;
+      }
+      model-viewer {
+        width: 100%; height: 360px; border-radius: 12px;
+        background: radial-gradient(circle at 50% 35%, #0c2c4d, #030a16);
+        border: 1px solid var(--border);
+      }
+      @media (max-width: 780px) {
+        .left-panel {
+          top: auto; bottom: 64px; left: 10px; right: 10px; width: auto; max-height: 36vh;
+        }
+        .right-panel { display: none; }
+        .brand p { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scene-root"></div>
+
+    <header class="top-bar">
+      <div class="hud brand">
+        <img src="/waveguard-logo.png" alt="WaveGuard" />
+        <div>
+          <h1>Mega-WEC AR Concept Lab <span class="badge">Conceptual Scale-Up</span></h1>
+          <p>Unbuilt full-scale ocean mechanical-to-electrical energy megastructures (1.8 m human for scale)</p>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-ar" class="ar-cta" type="button">AR • PLACE 1:1 MODEL</button>
+        <button id="btn-glb" type="button">EXPORT .GLB</button>
+        <a class="btn-link" href="/ocean-data">← Ocean Earth</a>
+        <a class="btn-link" href="/">Dashboard</a>
+      </div>
+    </header>
+
+    <aside class="hud left-panel">
+      <div>
+        <div class="sec-label" style="margin-bottom:6px;">Unbuilt Megastructures</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="arch-btn active" data-arch="tower" type="button">
+            <span>#1 Mega WAVEGUARD Tower</span>
+            <small>24 m pontoon • 42 m coil column • 2 MW unit</small>
+          </button>
+          <button class="arch-btn" data-arch="farm" type="button">
+            <span>#2 12-Unit Hex Ocean Farm</span>
+            <small>300 m array • -58 m subsea hub • 24 MW</small>
+          </button>
+          <button class="arch-btn" data-arch="owc" type="button">
+            <span>#3 Harbor Breakwater OWC</span>
+            <small>110 m concrete air-chamber wall • 8 MW</small>
+          </button>
+          <button class="arch-btn" data-arch="desal" type="button">
+            <span>#4 Abyssal Surge + Desal Pod</span>
+            <small>52 m power + fresh-water RO pod • 5 MW</small>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-label" style="margin-bottom:5px;">Target Site (Live Wave Flux)</div>
+        <select id="site-select" aria-label="Select coastal port site"></select>
+        <div id="site-source" style="font-size:9.5px;color:var(--muted);margin-top:4px;">Loading site wave data...</div>
+      </div>
+
+      <div>
+        <div class="sec-label" style="margin-bottom:5px;">Sea State &amp; Survival</div>
+        <div class="btn-row">
+          <button class="sea-btn" data-sea="calm" type="button">CALM</button>
+          <button class="sea-btn active" data-sea="normal" type="button">NORMAL</button>
+          <button class="sea-btn danger-btn" data-sea="cyclone" type="button">CYCLONE 14m</button>
+          <button id="btn-survival" type="button">SURVIVAL LOCK</button>
+        </div>
+      </div>
+
+      <p id="arch-desc" style="font-size:10.5px;line-height:1.45;color:var(--body);"></p>
+    </aside>
+
+    <aside class="hud right-panel">
+      <div class="sec-label">Conceptual Power Sizer</div>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="k">Wave Flux</div>
+          <div class="v"><span id="stat-flux">—</span> <span class="u">kW/m</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="k">Est. Output</div>
+          <div class="v"><span id="stat-mw">—</span> <span class="u">MW</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="k">Annual Yield</div>
+          <div class="v"><span id="stat-mwh">—</span> <span class="u">MWh/y</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="k">Homes Powered</div>
+          <div class="v"><span id="stat-homes">—</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="k">CO₂ Avoided</div>
+          <div class="v"><span id="stat-co2">—</span> <span class="u">t/y</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="k">Est. Steel</div>
+          <div class="v"><span id="stat-steel">—</span> <span class="u">t</span></div>
+        </div>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:8px;font-size:10px;color:var(--muted);line-height:1.4;">
+        <strong style="color:var(--heading);">Site:</strong> <span id="stat-hs">Hs —</span> · <span id="stat-tp">Tp —</span><br/>
+        <span style="color:var(--amber);">Formula:</span> P ≈ 0.49·Hs²·Tp kW/m (illustrative scale-up; not CFD/FEA-certified).
+      </div>
+    </aside>
+
+    <nav class="hud bottom-bar" aria-label="Camera views">
+      <button class="cam-btn active" data-cam="hero" type="button">ORBIT</button>
+      <button class="cam-btn" data-cam="human" type="button">HUMAN DECK (1.8 m)</button>
+      <button class="cam-btn" data-cam="subsea" type="button">SUBSEA HUB (-58 m)</button>
+      <button class="cam-btn" data-cam="aerial" type="button">AERIAL FARM</button>
+      <button id="btn-xray" type="button">X-RAY CUTAWAY</button>
+      <button id="btn-status" type="button" disabled style="opacity:0.9;">STATUS: NOMINAL</button>
+    </nav>
+
+    <div id="ar-modal" class="modal-bg" role="dialog" aria-modal="true" aria-label="WebAR Placement Viewer">
+      <div class="hud modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <h2 style="font-size:15px;color:var(--heading);">WebAR • Place Full-Scale Machine</h2>
+            <p style="font-size:10.5px;color:var(--muted);">Exported live from the active 3D concept via Three.js GLTFExporter</p>
+          </div>
+          <button id="btn-close-ar" type="button">CLOSE</button>
+        </div>
+        <model-viewer
+          id="ar-model-viewer"
+          ar
+          ar-modes="webxr scene-viewer quick-look"
+          ar-scale="auto"
+          camera-controls
+          auto-rotate
+          shadow-intensity="1"
+          alt="WaveGuard Mega-WEC Conceptual 3D Model"
+        ></model-viewer>
+        <div style="font-size:10.5px;line-height:1.45;color:var(--body);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;">
+          <span id="ar-note">Tap the AR icon on Android/iOS (requires HTTPS on phones; download .GLB anytime for offline viewers).</span>
+          <button id="btn-ar-download" type="button">DOWNLOAD .GLB</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+    <script src="/mega-wec/mega-wec.js"></script>
+  </body>
+</html>
