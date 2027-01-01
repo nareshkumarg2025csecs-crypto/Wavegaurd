@@ -488,12 +488,13 @@ function buildRealPhotoBuoy() {
     }
   }
 
-  // Photo 2: Draped black mooring / safety tagline rope across front face between lifting pad-eyes
+  // Photo 2: Draped black mooring / safety tagline rope slung neatly below the WAVEGUARD logo & text
   const ropeCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-1.85, 1.72, halfSide + 0.08),
-    new THREE.Vector3(-0.7, 0.85, halfSide + 0.18),
-    new THREE.Vector3(0.7, 0.72, halfSide + 0.19),
-    new THREE.Vector3(1.85, 1.72, halfSide + 0.08),
+    new THREE.Vector3(-1.95, 1.55, halfSide + 0.08),
+    new THREE.Vector3(-1.15, 0.56, halfSide + 0.16),
+    new THREE.Vector3(0.0, 0.42, halfSide + 0.18),
+    new THREE.Vector3(1.15, 0.56, halfSide + 0.16),
+    new THREE.Vector3(1.95, 1.55, halfSide + 0.08),
   ]);
   group.add(new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 20, 0.032, 8, false), blackMat));
 
