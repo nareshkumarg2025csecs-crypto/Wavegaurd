@@ -754,6 +754,7 @@ export const LocationPage: React.FC = () => {
                 onViewModeChange={(m) => setMapEngine(m === '2d' ? 'cesium2d' : 'cesium3d')}
                 onFallbackTo2D={() => setMapEngine('fallback2d')}
                 isStale={latestLoc.is_stale}
+                showOceanControls={false}
               />
             ) : (
               <div className="relative h-[540px] sm:h-[620px] rounded-xl bg-[#040914] border border-border overflow-hidden mc-grid">

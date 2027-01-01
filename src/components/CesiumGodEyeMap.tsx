@@ -145,6 +145,8 @@ interface CesiumGodEyeMapProps {
   activePortIds?: string[];
   onTogglePortId?: (portId: string) => void;
   focusPortRequest?: { port: MaritimePort; seq: number } | null;
+  /** When false (used on Device Location), shows only the Earth + location marker & camera controls. */
+  showOceanControls?: boolean;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -265,6 +267,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   activePortIds,
   onTogglePortId,
   focusPortRequest = null,
+  showOceanControls = true,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -322,7 +325,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
   const [showOceanModes, setShowOceanModes] = useState(defaultShowWaveSim);
   const [showDepthPanel, setShowDepthPanel] = useState(false);
   const [activeDepthLayerId, setActiveDepthLayerId] = useState<string>('gebco_relief');
-  const [showGlobalWater, setShowGlobalWater] = useState(true);
+  const [showGlobalWater, setShowGlobalWater] = useState(showOceanControls);
   const [waterIntensity, setWaterIntensity] = useState(1.25);
   const [oceanMode, setOceanMode] = useState<WaveSimPreset>('live');
   const [oceanPlaying, setOceanPlaying] = useState(true);
@@ -2148,6 +2151,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
               </button>
             ))}
           </div>
+          {showOceanControls && (
+            <>
           <button
             type="button"
             onClick={() => {
@@ -2297,6 +2302,8 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
             <FlatShipIcon size={14} />
             {showGlobalShips ? `LIVE SHIPS (${aisData ? visibleAisVessels.length : '…'})` : 'GLOBAL SHIPS'}
           </button>
+            </>
+          )}
         </div>
 
         {isStale && (
@@ -2305,7 +2312,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
           </span>
         )}
 
-        {showOceanPanel && (
+        {showOceanControls && showOceanPanel && (
           <div className="pointer-events-auto mt-1 w-[290px] max-h-[340px] flex flex-col rounded-xl bg-[#040B18] border border-primary/50 text-[11px] shadow-2xl overflow-hidden">
             <div className="p-2.5 border-b border-slate-800 space-y-2 shrink-0 bg-[#050E1E]">
               <div className="flex items-center justify-between">
@@ -2500,7 +2507,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       </div>
 
       {/* Right-Side Blue-Box Global Live Ships Panel & Vessel Inspector (clear of zoom bar & left port card) */}
-      {(showShipsPanel || selectedVessel) && (
+      {showOceanControls && (showShipsPanel || selectedVessel) && (
         <div className="absolute top-12 right-14 bottom-14 z-30 w-[292px] flex flex-col justify-between gap-2 pointer-events-none">
           {showShipsPanel ? (
             <div className="pointer-events-auto min-h-0 flex-1 max-h-[460px] flex flex-col rounded-xl bg-[#031020] border-2 border-[#00A8FF]/80 text-[10.5px] shadow-[0_0_28px_-6px_rgba(0,168,255,0.65)] overflow-hidden font-mono">
@@ -2802,7 +2809,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
       )}
 
       {/* Left-Side Separate Ocean Depth, Ocean Modes, Megatsunamis, Element Inspector & Selected Port Card */}
-      {(showDepthPanel || showOceanModes || showTsunamis || (showPorts && selectedPort) || selectedElement) && (
+      {showOceanControls && (showDepthPanel || showOceanModes || showTsunamis || (showPorts && selectedPort) || selectedElement) && (
         <div className="absolute bottom-14 left-2.5 sm:left-3 z-20 flex flex-col gap-2 w-[calc(100%-64px)] sm:w-auto sm:max-w-[335px] max-h-[45%] sm:max-h-[70%] overflow-y-auto no-scrollbar pointer-events-auto">
           {selectedElement && (
             <div className="rounded-xl bg-[#040B18] border border-emerald-400/50 p-2.5 text-[10px] font-mono shadow-2xl space-y-1">
@@ -3207,7 +3214,7 @@ export const CesiumGodEyeMap: React.FC<CesiumGodEyeMapProps> = ({
         <span className="hidden sm:inline text-amber-300/90">2F: ZOOM • 3F: ROTATE</span>
       </div>
 
-      {showTsunamiSpace && loadState === 'ready' && (
+      {showOceanControls && showTsunamiSpace && loadState === 'ready' && (
         <TsunamiSpacePanel
           getCesium={() => cesiumRef.current}
           getViewer={() => viewerRef.current}
