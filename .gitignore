@@ -29,3 +29,6 @@ backend/*.db
 backend/ocean_cache_data/
 __pycache__/
 .pytest_cache/
+
+# Built Android APKs (served locally, not committed)
+public/downloads/*.apk
